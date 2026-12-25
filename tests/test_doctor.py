@@ -109,6 +109,7 @@ class TestDoctorRules(unittest.TestCase):
                 env_files={
                     ".config/environment.d/60-imedoc.conf": "XMODIFIERS=@im=fcitx\nQT_IM_MODULE=fcitx\n",
                     ".config/autostart/fcitx5.desktop": "[Desktop Entry]\nExec=fcitx5 -d\n",
+                    ".config/fcitx5/profile": "[Groups/0]\nName=Default\n[Groups/0/Items/0]\nName=keyboard-us\n[Groups/0/Items/1]\nName=rime\n",
                 },
             )
             rime_dir = home / ".local/share/fcitx5/rime"
@@ -169,6 +170,29 @@ class TestDoctorRules(unittest.TestCase):
             self.assertEqual(snap.session_type, "x11")
             fnames = [a.desktop_filename for a in snap.installed_apps]
             self.assertEqual(fnames, ["google-chrome.desktop"])
+
+    def test_im_config_reads_active_line_not_autobase_and_ignores_locale_only_pam_env(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # Simulates exact real Ubuntu state immediately after `im-config -n fcitx5` before logout:
+            # line 2 is fcitx5, line 5 (AUTOBASE) is ibus, old ibus-daemon still running,
+            # and ~/.pam_environment only contains LC_* / LANG settings.
+            probe, _, _ = make_ubuntu_probe(
+                Path(td),
+                desktop="ubuntu:GNOME",
+                session="x11",
+                dpkg_lines=["ii\tfcitx5\t5.1.7", "ii\tfcitx5-rime\t5.1.5"],
+                running_comms=["ibus-daemon"],
+                im_config_active="fcitx5",
+                im_config_auto="fcitx5",
+                env_files={".pam_environment": "LANG DEFAULT=zh_CN.UTF-8\nLC_TIME DEFAULT=zh_CN.UTF-8\n"},
+            )
+            snap = probe.collect()
+            self.assertEqual(snap.im_config_active, "fcitx5")
+            self.assertEqual(snap.active_framework, "fcitx5")
+            findings = run_diagnostics(snap)
+            codes = {f.code for f in findings}
+            self.assertNotIn("IME014", codes)  # locale-only .pam_environment must NOT warn
+            self.assertIn("IME015", codes)     # missing fcitx5 profile MUST warn
 
 
 if __name__ == "__main__":

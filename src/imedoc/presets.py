@@ -54,6 +54,7 @@ PRESETS: dict[str, SetupPreset] = {
         summary_zh="功能最丰富的 Fcitx5 框架搭配雾凇拼音、Lua 扩展与图形化配置工具；KDE/X11 开箱完美，GNOME Wayland 建议配合 `imedoc fix` 与 Kimpanel。",
         framework="fcitx5",
         language_group="zh",
+        fcitx5_im_name="rime",
         apt_packages=(
             "fcitx5",
             "fcitx5-rime",
@@ -66,14 +67,14 @@ PRESETS: dict[str, SetupPreset] = {
         optional_apt_packages=("fcitx5-material-color",),
         upstream_sources=(RIME_ICE_UPSTREAM,),
         post_notes_en=(
-            "Log out and log back in after setup completes.",
-            "Run `fcitx5-configtool` and add 'Rime' to Current Input Method, then right-click tray -> Deploy.",
-            "On Ubuntu GNOME Wayland, install GNOME Shell extension `kimpanel@kde.org` and run `imedoc fix`.",
+            "Log out and log back in — Fcitx5 + Rime (rime-ice) is already pre-configured and pre-compiled!",
+            "Press Ctrl+Space to switch between English and Rime, and F4 inside Rime to switch schemas (Full/Double Pinyin).",
+            "On Ubuntu GNOME Wayland, optionally install GNOME extension `kimpanel@kde.org` for native top-bar integration.",
         ),
         post_notes_zh=(
-            "安装完成后请注销并重新登录。",
-            "运行 `fcitx5-configtool` 添加「中州韵（Rime）」，右键托盘图标点击「重新部署」。",
-            "若在 Ubuntu GNOME Wayland 下使用，建议安装 GNOME 扩展 `kimpanel@kde.org` 并运行 `imedoc fix` 修复应用兼容。",
+            "注销并重新登录即可直接打字——Fcitx5 配置文件与雾凇词库均已自动配置并预编译完成！",
+            "按 Ctrl+Space 切换中英文，在中文状态下按 F4 可切换雾凇全拼/各类双拼方案。",
+            "若在 Ubuntu GNOME Wayland 下使用，建议按需安装 GNOME 扩展 `kimpanel@kde.org` 获得更好的托盘显示。",
         ),
     ),
     "fcitx5-wanxiang": SetupPreset(
@@ -84,6 +85,7 @@ PRESETS: dict[str, SetupPreset] = {
         summary_zh="Fcitx5 + Rime 搭配万象拼音（CC-BY-4.0），自动补齐 `librime-plugin-lua` 与 `librime-plugin-octagram` 语法模型插件。",
         framework="fcitx5",
         language_group="zh",
+        fcitx5_im_name="rime",
         apt_packages=(
             "fcitx5",
             "fcitx5-rime",
@@ -96,11 +98,11 @@ PRESETS: dict[str, SetupPreset] = {
         ),
         upstream_sources=(RIME_WANXIANG_UPSTREAM,),
         post_notes_en=(
-            "Log out and log back in, open `fcitx5-configtool`, add Rime, and click Deploy.",
+            "Log out and log back in — Fcitx5 + Rime (Wanxiang) is pre-configured and pre-compiled!",
             "For full grammar prediction, download the optional upstream `.gram` file from amzxyz/RIME-LMDG into ~/.local/share/fcitx5/rime/.",
         ),
         post_notes_zh=(
-            "注销重新登录后打开 `fcitx5-configtool` 添加 Rime 并点击「重新部署」。",
+            "注销重新登录即可直接打字——Fcitx5 与万象拼音已自动配置并预编译！",
             "如需完整长句语法模型，可按上游说明从 `amzxyz/RIME-LMDG` 下载 `.gram` 模型放入 `~/.local/share/fcitx5/rime/`。",
         ),
     ),
@@ -112,6 +114,7 @@ PRESETS: dict[str, SetupPreset] = {
         summary_zh="无需折腾任何 Rime YAML 配置，纯图形界面管理 Fcitx5 内置拼音与云拼音模块。",
         framework="fcitx5",
         language_group="zh",
+        fcitx5_im_name="pinyin",
         apt_packages=(
             "fcitx5",
             "fcitx5-chinese-addons",
@@ -122,11 +125,11 @@ PRESETS: dict[str, SetupPreset] = {
             "fonts-noto-cjk",
         ),
         post_notes_en=(
-            "Log out and log back in, open `fcitx5-configtool`, and add 'Pinyin'.",
+            "Log out and log back in — Fcitx5 + Pinyin is pre-configured and ready to use!",
             "Optionally enable CloudPinyin under Addons -> Cloud Pinyin in `fcitx5-configtool`.",
         ),
         post_notes_zh=(
-            "注销重新登录后打开 `fcitx5-configtool`，添加「拼音（Pinyin）」。",
+            "注销重新登录即可直接使用 Fcitx5 拼音！",
             "可在 `fcitx5-configtool` -> 附加组件 -> 云拼音 中按需开启云联想。",
         ),
     ),
@@ -138,6 +141,7 @@ PRESETS: dict[str, SetupPreset] = {
         summary_zh="通过开源 Mozc 引擎提供现代日语输入（GNOME Wayland 默认推荐 ibus-mozc，其余推荐 fcitx5-mozc）。",
         framework="fcitx5",
         language_group="ja",
+        fcitx5_im_name="mozc",
         apt_packages=(
             "fcitx5",
             "fcitx5-mozc",
@@ -157,6 +161,7 @@ PRESETS: dict[str, SetupPreset] = {
         summary_zh="基于 Fcitx5 的韩语 Hangul 输入法预设。",
         framework="fcitx5",
         language_group="ko",
+        fcitx5_im_name="hangul",
         apt_packages=(
             "fcitx5",
             "fcitx5-hangul",

@@ -23,6 +23,49 @@ NoDisplay=true
 
 MANAGED_ENV_FILENAME = "60-imedoc.conf"
 
+CJK_FCITX5_IMS = {"rime", "pinyin", "shuangpin", "wbx", "wbpy", "mozc", "anthy", "skk", "hangul", "chewing", "jyutping"}
+
+
+def build_fcitx5_profile_content(im_name: str = "rime") -> str:
+    return (
+        "[Groups/0]\n"
+        "# Group Name\n"
+        "Name=Default\n"
+        "# Layout\n"
+        "Default Layout=us\n"
+        "# Default Input Method\n"
+        f"DefaultIM={im_name}\n"
+        "\n"
+        "[Groups/0/Items/0]\n"
+        "# Name\n"
+        "Name=keyboard-us\n"
+        "# Layout\n"
+        "Layout=\n"
+        "\n"
+        "[Groups/0/Items/1]\n"
+        "# Name\n"
+        f"Name={im_name}\n"
+        "# Layout\n"
+        "Layout=\n"
+        "\n"
+        "[GroupOrder]\n"
+        "0=Default\n"
+    )
+
+
+def infer_fcitx5_im_name(snapshot: SystemSnapshot, explicit_im: str | None = None) -> str:
+    if explicit_im:
+        return explicit_im
+    if snapshot.is_installed("fcitx5-rime"):
+        return "rime"
+    if snapshot.is_installed("fcitx5-chinese-addons"):
+        return "pinyin"
+    if snapshot.is_installed("fcitx5-mozc"):
+        return "mozc"
+    if snapshot.is_installed("fcitx5-hangul"):
+        return "hangul"
+    return "rime"
+
 
 def _build_env_d_content(snapshot: SystemSnapshot, framework: str) -> str:
     lines = [
@@ -66,6 +109,8 @@ def plan_fixes(
     include_env: bool = True,
     include_autostart: bool = True,
     include_apps: bool = True,
+    include_profile: bool = True,
+    fcitx5_im_name: str | None = None,
 ) -> list[FileFixAction]:
     """Compute a deterministic, idempotent list of user-local FileFixActions."""
     fw = target_framework or snapshot.active_framework
@@ -136,6 +181,25 @@ def plan_fixes(
                     description_zh="创建 Fcitx5 开机自启配置（~/.config/autostart/fcitx5.desktop）",
                     original_content=orig_auto,
                     new_content=FCITX5_AUTOSTART_CONTENT,
+                )
+            )
+
+    # 2.5 Ensure Fcitx5 profile has a CJK input method enabled (zero manual fcitx5-configtool clicks)
+    if include_profile and fw == "fcitx5" and not (set(snapshot.fcitx5_profile_ims) & CJK_FCITX5_IMS):
+        prof_file = home / ".config/fcitx5/profile"
+        orig_prof = prof_file.read_text(encoding="utf-8", errors="replace") if prof_file.is_file() else None
+        im_name = infer_fcitx5_im_name(snapshot, explicit_im=fcitx5_im_name)
+        desired_prof = build_fcitx5_profile_content(im_name)
+        if orig_prof != desired_prof:
+            actions.append(
+                FileFixAction(
+                    action_id=f"profile:fcitx5-{im_name}",
+                    category="profile",
+                    target_path=prof_file,
+                    description_en=f"Pre-enable `{im_name}` alongside `keyboard-us` in ~/.config/fcitx5/profile",
+                    description_zh=f"在 ~/.config/fcitx5/profile 中自动启用 `keyboard-us` 与 `{im_name}`（无需手动打开 fcitx5-configtool 添加）",
+                    original_content=orig_prof,
+                    new_content=desired_prof,
                 )
             )
 

@@ -29,7 +29,7 @@ class TestCliE2E(unittest.TestCase):
     def test_version_and_presets_json(self) -> None:
         r = run_cli("--version")
         self.assertEqual(r.returncode, 0)
-        self.assertIn("imedoc 0.1.0", r.stdout)
+        self.assertIn("imedoc 0.1.1", r.stdout)
 
         r2 = run_cli("presets", "--json")
         self.assertEqual(r2.returncode, 0)

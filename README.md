@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.1.0_all.deb
+sudo apt install ./imedoc_0.1.1_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -38,15 +38,13 @@ PYTHONPATH=src python3 -m imedoc doctor
 imedoc doctor
 ```
 
-### 3. Set up or safely fix apps (with `--dry-run` preview & lossless rollback)
+### 3. One-command setup (zero manual clicking, auto-fixes apps, lossless rollback)
 ```bash
-# Preview smart setup plan recommended for your desktop + Wayland/X11 session
-imedoc setup --dry-run
+# Installs packages + upstream dict + pre-compiles Rime + writes fcitx5 profile + fixes desktop apps
+imedoc setup
 
-# Preview unified diffs for safe user-local app/env/autostart fixes
+# Or run standalone app/env fixer anytime (with --dry-run diff preview)
 imedoc fix --dry-run
-
-# Apply fixes (automatically saves a SHA-256 verified backup snapshot)
 imedoc fix
 
 # Undo anytime with byte-exact rollback
@@ -86,7 +84,7 @@ imedoc restore latest
 
 ## Core Features
 
-- **14 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
+- **15 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
   Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status, invalid `=fcitx5` env tokens, missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, missing `fonts-noto-cjk`, missing autostart, and broken app launchers.
 - **Desktop & Session-Aware Setup Presets (`imedoc setup`)**:
   - `gnome-ibus-rime` — Native GNOME Wayland stability (`ibus-rime` + `rime-ice`, zero Mutter protocol conflicts)

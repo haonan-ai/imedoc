@@ -54,6 +54,7 @@ class SystemSnapshot:
     kimpanel_installed: bool = False
     kimpanel_enabled: bool | None = None
     fcitx5_autostart_exists: bool = False
+    fcitx5_profile_ims: tuple[str, ...] = ()
     pam_environment_exists: bool = False
     rime_dirs: dict[str, list[str]] = field(default_factory=dict)  # framework -> files/markers
     installed_apps: list[InstalledApp] = field(default_factory=list)
@@ -61,11 +62,15 @@ class SystemSnapshot:
 
     @property
     def active_framework(self) -> str:
-        """Infer the user's intended/active IME framework: 'fcitx5', 'ibus', 'fcitx4', or 'none'."""
-        if "fcitx5" in self.running_daemons:
-            return "fcitx5"
+        """Infer the user's intended/active IME framework: 'fcitx5', 'ibus', 'fcitx4', or 'none'.
+
+        Prioritizes explicit `im-config` configuration over a stale pre-logout daemon so
+        running `imedoc fix` immediately after `imedoc setup` targets the newly configured stack.
+        """
         if self.im_config_active in {"fcitx5", "ibus", "fcitx"}:
             return "fcitx4" if self.im_config_active == "fcitx" else self.im_config_active
+        if "fcitx5" in self.running_daemons:
+            return "fcitx5"
         if "fcitx5" in self.packages and self.packages["fcitx5"].state == "ii":
             return "fcitx5"
         if "ibus" in self.running_daemons or ("ibus" in self.packages and self.packages["ibus"].state == "ii"):
@@ -173,6 +178,7 @@ class SetupPreset:
     framework: str               # "ibus" or "fcitx5"
     language_group: str          # "zh", "ja", "ko"
     apt_packages: tuple[str, ...]
+    fcitx5_im_name: str = ""     # e.g. "rime", "pinyin", "mozc", "hangul"
     optional_apt_packages: tuple[str, ...] = ()
     upstream_sources: tuple[UpstreamSource, ...] = ()
     post_notes_en: tuple[str, ...] = ()

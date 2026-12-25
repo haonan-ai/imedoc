@@ -94,6 +94,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_set.add_argument("--optional", action="store_true", help="Include optional theme packages.")
     p_set.add_argument("--dry-run", action="store_true", help="Show full install plan without running commands.")
+    p_set.add_argument("--no-fix", action="store_true", help="Skip automatic user-local profile/env/app fixes after setup.")
     p_set.add_argument("-y", "--yes", action="store_true", help="Execute without interactive confirmation prompt.")
 
     # presets
@@ -180,10 +181,10 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print("\n" + t("dry_run_notice", lang))
         return 0
 
-    if not steps:
+    if not steps and args.no_fix:
         return 0
 
-    if not args.yes:
+    if steps and not args.yes:
         prompt = "\nProceed with executing these steps? [y/N] " if lang == "en" else "\n确认执行以上安装步骤？[y/N] "
         try:
             ans = input(prompt).strip().lower()
@@ -193,16 +194,31 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             print("Aborted." if lang == "en" else "已取消。")
             return 0
 
-    try:
-        execute_setup_plan(preset, steps, home_dir=snap.home_dir)
-    except RuntimeError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
+    if steps:
+        try:
+            execute_setup_plan(preset, steps, home_dir=snap.home_dir)
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    if not args.no_fix:
+        # Re-probe and automatically apply matching profile, autostart, env, and desktop app fixes
+        fresh_snap = probe.collect()
+        fix_actions = plan_fixes(
+            fresh_snap,
+            target_framework=preset.framework,
+            fcitx5_im_name=preset.fcitx5_im_name or None,
+        )
+        if fix_actions:
+            bid, snap_dir, written = apply_fixes(fix_actions, home_dir=fresh_snap.home_dir)
+            print("\n" + t("backup_created", lang, backup_id=bid, path=snap_dir))
+            print(t("fixes_applied", lang, count=len(written)))
+            print(t("restore_hint", lang, backup_id=bid))
 
     done_msg = (
-        "\nSetup complete! Next, run `imedoc fix --dry-run` to check desktop app overrides."
+        "\nSetup complete! Log out and log back in to start typing right away."
         if lang == "en"
-        else "\n安装完成！建议接着运行 `imedoc fix --dry-run` 检查并修复桌面应用兼容配置。"
+        else "\n全部配置完成！注销并重新登录即可直接开始打字（已自动配好输入法档案、词库预编译与应用兼容）。"
     )
     print(done_msg)
     return 0

@@ -2,6 +2,19 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.1.1] - 2026-12-25
+
+### Fixed
+- **Critical `im-config -m` parsing fix**: Read `IM_CONFIG_ACTIVE` / `IM_CONFIG_AUTOMATIC` (lines 2–3) instead of `IM_CONFIG_AUTOBASE` (line 5, which is always `ibus` on Ubuntu GNOME). Fixes the real-world bug where running `imedoc fix` immediately after `imedoc setup` (before logout) misidentified the target framework as `ibus`.
+- **`IME014` false positive fix**: Only warn on `~/.pam_environment` when it actually contains IME environment variables, ignoring Ubuntu's default locale-only `LANG`/`LC_*` file.
+
+### Added
+- **True zero-click out-of-the-box `imedoc setup`**:
+  - Automatically pre-configures `~/.config/fcitx5/profile` with `keyboard-us` + the preset's CJK engine (`rime`/`pinyin`/`mozc`/`hangul`), eliminating manual `fcitx5-configtool` setup.
+  - Automatically pre-compiles Rime schemas & dictionaries via `rime_deployer --build`, eliminating manual tray "Deploy".
+  - Automatically purges residual `rc` legacy `fcitx4` config packages and runs matching user-local `fix` overrides right at the end of `setup` (disable with `--no-fix`).
+- **`IME015` diagnostic rule**: Detects when `~/.config/fcitx5/profile` has no CJK engine enabled and auto-fixes it via `imedoc fix`.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

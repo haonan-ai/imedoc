@@ -52,6 +52,32 @@ class TestPresetsAndSetup(unittest.TestCase):
             rendered = render_setup_plan(preset, steps, lang="zh")
             self.assertIn("GPL-3.0", rendered)
             self.assertIn("iDvel/rime-ice", rendered)
+            # Pre-compile step must be planned for Rime presets
+            deploy_steps = [s for s in steps if s.kind == "rime-deploy"]
+            self.assertEqual(len(deploy_steps), 1)
+            self.assertIn("rime_deployer", deploy_steps[0].command)
+
+    def test_setup_plan_purges_residual_fcitx4_and_skips_already_cloned_rime(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            probe, _, home = make_ubuntu_probe(
+                Path(td),
+                desktop="KDE",
+                session="wayland",
+                dpkg_lines=["rc\tfcitx-bin\t1:4.2.9.9", "ii\tfcitx5\t5.1.7"],
+                im_config_active="fcitx5",
+                im_config_auto="fcitx5",
+            )
+            rime_dir = home / ".local/share/fcitx5/rime"
+            rime_dir.mkdir(parents=True)
+            (rime_dir / "rime_ice.schema.yaml").write_text("schema:\n", encoding="utf-8")
+
+            _, steps = build_setup_plan(probe.collect(), preset_id="fcitx5-rime")
+            purge = [s for s in steps if s.kind == "apt" and "purge" in s.command]
+            self.assertEqual(len(purge), 1)
+            self.assertIn("fcitx-bin", purge[0].command)
+            # Already cloned rime-ice -> must NOT re-clone, but still build because build/ has no yaml
+            self.assertEqual([s for s in steps if s.kind == "git-clone"], [])
+            self.assertEqual(len([s for s in steps if s.kind == "rime-deploy"]), 1)
 
     def test_resolve_git_url(self) -> None:
         url = "https://github.com/amzxyz/rime_wanxiang.git"

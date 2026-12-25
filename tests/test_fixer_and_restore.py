@@ -43,6 +43,7 @@ class TestFixerAndRestore(unittest.TestCase):
             self.assertIn("env-sanitize:.bashrc", action_ids)
             self.assertIn("env:environment.d", action_ids)
             self.assertIn("autostart:fcitx5", action_ids)
+            self.assertIn("profile:fcitx5-rime", action_ids)
             self.assertIn("app:com.microsoft.VSCode.desktop", action_ids)
             self.assertIn("app:google-chrome.desktop", action_ids)
             self.assertIn("app:wechat.desktop", action_ids)
@@ -83,6 +84,7 @@ class TestFixerAndRestore(unittest.TestCase):
             self.assertFalse(user_vscode.exists())
             self.assertFalse((home / ".config/autostart/fcitx5.desktop").exists())
             self.assertFalse((home / ".config/environment.d/60-imedoc.conf").exists())
+            self.assertFalse((home / ".config/fcitx5/profile").exists())
 
     def test_kde_wayland_uses_native_wayland_ime_flags_for_vscode(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -96,7 +98,7 @@ class TestFixerAndRestore(unittest.TestCase):
                 apps={"com.microsoft.VSCode.desktop": SAMPLE_VSCODE_DESKTOP},
             )
             snap = probe.collect()
-            actions = plan_fixes(snap, include_env=True, include_autostart=False, include_apps=True)
+            actions = plan_fixes(snap, include_env=True, include_autostart=False, include_apps=True, include_profile=False)
             app_act = [a for a in actions if a.action_id == "app:com.microsoft.VSCode.desktop"][0]
             self.assertIn("--enable-wayland-ime", app_act.new_content)
             self.assertIn("--wayland-text-input-version=3", app_act.new_content)
@@ -117,7 +119,7 @@ class TestFixerAndRestore(unittest.TestCase):
                 env_files={".bashrc": "export QT_IM_MODULE=fcitx5\n"},
             )
             snap = probe.collect()
-            actions = plan_fixes(snap, include_autostart=False, include_apps=False)
+            actions = plan_fixes(snap, include_autostart=False, include_apps=False, include_profile=False)
             bid, snap_dir, _ = apply_fixes(actions, home_dir=home, refresh_desktop_db=False)
             # Tamper with backed-up file
             backed = list((snap_dir / "files").iterdir())[0]

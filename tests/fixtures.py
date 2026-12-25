@@ -91,7 +91,9 @@ def make_ubuntu_probe(
 
     dpkg_out = "\n".join(dpkg_lines or [])
     ps_out = "COMMAND\n" + "\n".join(running_comms or [])
-    im_out = f"default\n{im_config_active}\n{im_config_active}\n{im_config_auto}\n{im_config_active}\n"
+    # Mirror real Ubuntu /usr/bin/im-config -m 5-line output:
+    # 0: ACTIVE0 ("default"), 1: ACTIVE, 2: AUTOMATIC, 3: PREFERRED, 4: AUTOBASE ("ibus")
+    im_out = f"default\n{im_config_active}\n{im_config_auto}\n{im_config_auto}\nibus\n"
 
     def fake_run(cmd: list[str]) -> tuple[int, str]:
         if cmd[0] == "dpkg-query":

@@ -50,6 +50,19 @@ def build_setup_plan(
     preset = PRESETS[chosen_id]
     steps: list[SetupStep] = []
 
+    # 0. Clean residual legacy fcitx4 config packages (`rc` state) if present
+    legacy_residual = [p for p in ("fcitx-bin", "fcitx") if snapshot.has_residual(p)]
+    if legacy_residual:
+        steps.append(
+            SetupStep(
+                kind="apt",
+                command=("sudo", "apt-get", "purge", "-y", *legacy_residual),
+                description_en=f"Purge residual legacy Fcitx 4 config package(s): {', '.join(legacy_residual)}",
+                description_zh=f"清理旧版 Fcitx 4 残留配置包：{', '.join(legacy_residual)}",
+                requires_sudo=True,
+            )
+        )
+
     pkgs = list(preset.apt_packages)
     if include_optional:
         pkgs.extend(preset.optional_apt_packages)
@@ -89,18 +102,34 @@ def build_setup_plan(
         )
 
     # Upstream open-source Rime dictionary/schema cloning (never bundled in imedoc!)
+    existing_markers = set(snapshot.rime_dirs.get(preset.framework, []))
     for src in preset.upstream_sources:
         dest = rime_user_dir(preset.framework, snapshot.home_dir)
-        url = resolve_git_url(src.url, mirror=mirror)
-        steps.append(
-            SetupStep(
-                kind="git-clone",
-                command=("git", "clone", "--depth", "1", url, str(dest)),
-                description_en=f"Fetch upstream {src.name} [{src.license}] into {dest}",
-                description_zh=f"从上游拉取开源词库 {src.name} [{src.license}] 至 {dest}",
-                requires_sudo=False,
+        expected_marker = "rime-wanxiang" if "wanxiang" in src.url else "rime-ice"
+        if expected_marker not in existing_markers:
+            url = resolve_git_url(src.url, mirror=mirror)
+            steps.append(
+                SetupStep(
+                    kind="git-clone",
+                    command=("git", "clone", "--depth", "1", url, str(dest)),
+                    description_en=f"Fetch upstream {src.name} [{src.license}] into {dest}",
+                    description_zh=f"从上游拉取开源词库 {src.name} [{src.license}] 至 {dest}",
+                    requires_sudo=False,
+                )
             )
-        )
+        # Pre-compile Rime dictionaries so user doesn't have to click Deploy manually
+        build_dir = dest / "build"
+        has_compiled = build_dir.is_dir() and any(p.suffix == ".yaml" for p in build_dir.iterdir())
+        if not has_compiled:
+            steps.append(
+                SetupStep(
+                    kind="rime-deploy",
+                    command=("rime_deployer", "--build", str(dest), "/usr/share/rime-data", str(build_dir)),
+                    description_en=f"Pre-compile Rime schemas & dictionary in {dest}",
+                    description_zh=f"自动预编译 Rime 方案与词库（无需手动点「重新部署」）",
+                    requires_sudo=False,
+                )
+            )
 
     return preset, steps
 
@@ -162,6 +191,10 @@ def execute_setup_plan(
             # Snapshot user .xinputrc before im-config edits it
             xinputrc = home / ".xinputrc"
             create_backup([xinputrc], tag="setup-im-config", home_dir=home)
+        elif st.kind == "rime-deploy":
+            if shutil.which("rime_deployer") is None:
+                continue
+            Path(st.command[-1]).mkdir(parents=True, exist_ok=True)
 
         proc = subprocess.run(list(st.command), check=False)
         if proc.returncode != 0:

@@ -188,12 +188,42 @@ class SystemProbe:
         if rc != 0:
             return "", ""
         lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
-        # im-config -m outputs 5 lines: active_user, active_sys, active_auto, current_best, effective
-        if len(lines) >= 5:
-            return lines[4], lines[3]
+        # im-config -m outputs 5 lines (from /usr/bin/im-config):
+        #   0: IM_CONFIG_ACTIVE0    (system default)
+        #   1: IM_CONFIG_ACTIVE     (user/active configured IM, or "default")
+        #   2: IM_CONFIG_AUTOMATIC  (resolved automatic IM when ACTIVE == "default")
+        #   3: IM_CONFIG_PREFERRED  (preferred IM)
+        #   4: IM_CONFIG_AUTOBASE   (fallback base, always "ibus" on Ubuntu GNOME)
+        if len(lines) >= 3:
+            active = lines[1] if lines[1] not in {"", "default"} else lines[2]
+            auto = lines[2]
+            return active, auto
+        if len(lines) == 2:
+            return lines[1], lines[0]
         if lines:
-            return lines[-1], lines[0]
+            return lines[0], lines[0]
         return "", ""
+
+    def _detect_fcitx5_profile_ims(self) -> tuple[str, ...]:
+        prof = self.home_dir / ".config/fcitx5/profile"
+        if not prof.is_file():
+            return ()
+        ims: list[str] = []
+        in_item = False
+        try:
+            text = prof.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ()
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("["):
+                in_item = "/Items/" in stripped
+                continue
+            if in_item and stripped.startswith("Name="):
+                val = stripped[len("Name="):].strip()
+                if val:
+                    ims.append(val)
+        return tuple(ims)
 
     def _detect_env_occurrences(self) -> list[EnvVarOccurrence]:
         candidates = [
@@ -356,6 +386,7 @@ class SystemProbe:
         im_active, im_auto = self._detect_im_config()
         kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
+        fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         pam_env = (self.home_dir / ".pam_environment").is_file()
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
@@ -378,6 +409,7 @@ class SystemProbe:
             kimpanel_installed=kimpanel_installed,
             kimpanel_enabled=kimpanel_enabled,
             fcitx5_autostart_exists=autostart,
+            fcitx5_profile_ims=fcitx5_profile_ims,
             pam_environment_exists=pam_env,
             rime_dirs=self._detect_rime_dirs(),
             installed_apps=self._detect_installed_apps(),

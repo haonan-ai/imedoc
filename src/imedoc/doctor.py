@@ -361,18 +361,38 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
-    # IME014: Deprecated ~/.pam_environment
-    if snapshot.pam_environment_exists:
+    # IME014: Deprecated ~/.pam_environment (only if it actually sets IME variables!)
+    pam_ime_vars = [o for o in snapshot.env_occurrences if o.source.endswith(".pam_environment")]
+    if snapshot.pam_environment_exists and pam_ime_vars:
+        keys = ", ".join(sorted({o.key for o in pam_ime_vars}))
         findings.append(
             Finding(
                 code="IME014",
                 severity="INFO",
-                title_en="Deprecated `~/.pam_environment` file detected",
-                title_zh="检测到已弃用的 `~/.pam_environment` 文件",
+                title_en=f"Deprecated `~/.pam_environment` contains IME variable(s) ({keys})",
+                title_zh=f"已弃用的 `~/.pam_environment` 中包含输入法变量（{keys}）",
                 detail_en="Ubuntu 22.04+ deprecated PAM user env reading; IME variables stored there are often ignored silently.",
                 detail_zh="Ubuntu 22.04+ 已弃用 `~/.pam_environment`，写在其中的输入法环境变量往往静默失效。",
                 suggestion_en="Move IME variables to `~/.config/environment.d/60-imedoc.conf` (via `imedoc fix`).",
                 suggestion_zh="建议迁移至 `~/.config/environment.d/60-imedoc.conf`（运行 `imedoc fix` 自动处理）。",
+            )
+        )
+
+    # IME015: Fcitx5 profile missing a CJK input method (would otherwise require manual fcitx5-configtool click)
+    cjk_fcitx5_ims = {"rime", "pinyin", "shuangpin", "wbx", "wbpy", "mozc", "anthy", "skk", "hangul", "chewing", "jyutping"}
+    if fw == "fcitx5" and not (set(snapshot.fcitx5_profile_ims) & cjk_fcitx5_ims):
+        findings.append(
+            Finding(
+                code="IME015",
+                severity="WARN",
+                title_en="Fcitx5 profile (`~/.config/fcitx5/profile`) has no CJK input method enabled",
+                title_zh="Fcitx5 尚未在配置文件（`~/.config/fcitx5/profile`）中启用中文/CJK 输入法",
+                detail_en="Even with Fcitx5 and Rime/Pinyin installed, Ctrl+Space will not switch to Chinese until the engine is added to `~/.config/fcitx5/profile`.",
+                detail_zh="即使已安装 Fcitx5 和 Rime/拼音，若未写入 `~/.config/fcitx5/profile`，注销重登后按 Ctrl+Space 仍切不出中文，需要手动打开 `fcitx5-configtool` 添加。",
+                suggestion_en="Run `imedoc fix` to automatically enable your installed CJK engine in `~/.config/fcitx5/profile`.",
+                suggestion_zh="运行 `imedoc fix` 自动将已安装的中文/CJK 引擎写入 `~/.config/fcitx5/profile`，免去手工点选。",
+                auto_fixable=True,
+                fix_category="profile",
             )
         )
 
