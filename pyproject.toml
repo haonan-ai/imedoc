@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imedoc"
+version = "0.1.0"
+description = "Zero-dependency Linux/Ubuntu CJK IME doctor, smart setup, app compatibility fixer, and lossless rollback CLI."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+  {name = "haonan-ai", email = "100451453+haonan-ai@users.noreply.github.com"}
+]
+requires-python = ">=3.10"
+keywords = ["linux", "ubuntu", "ime", "fcitx5", "ibus", "rime", "wayland", "cjk", "chinese", "doctor"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Desktop Environment",
+  "Topic :: System :: Systems Administration",
+  "Topic :: Utilities",
+]
+dependencies = []
+
+[project.scripts]
+imedoc = "imedoc.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/haonan-ai/imedoc"
+Repository = "https://github.com/haonan-ai/imedoc"
+Issues = "https://github.com/haonan-ai/imedoc/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]

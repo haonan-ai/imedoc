@@ -1,0 +1,123 @@
+# imedoc
+
+**Zero-dependency Linux/Ubuntu CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
+
+[中文文档 (README_ZH.md)](README_ZH.md)
+
+---
+
+## Why `imedoc`?
+
+Modern open-source Chinese/Japanese/Korean (CJK) input engines on Linux (`Fcitx5`, `Rime`, `rime-ice`, `rime-wanxiang`, `Mozc`, `Hangul`) are already great — yet setting them up cleanly on **Ubuntu 22.04 / 24.04 / 26.04** remains notoriously painful:
+
+- Ubuntu's default `ibus-libpinyin` ships with an outdated dictionary and weak typo/long-sentence accuracy.
+- Commercial Linux IMEs (Sogou/Baidu/iFlytek) are largely unmaintained or broken on Wayland; WeChat Input has no official Linux client.
+- **GNOME Wayland (Mutter) still does not implement `zwp_input_method_v2`**, so following generic tutorials often leaves users with conflicting `ibus`/`fcitx5`/legacy `fcitx4` daemons, wrong `QT_IM_MODULE=fcitx5` variables (must be `fcitx`), missing `librime-plugin-lua`, and **VS Code / Cursor / Chrome / Obsidian / WeChat / WPS Office** failing to invoke IME or freezing candidate boxes.
+
+`imedoc` bridges that last mile with a **single zero-dependency Python 3 CLI** (`doctor` → `setup` → `fix` → `restore`).
+
+---
+
+## QuickStart (≤ 3 steps)
+
+> Requires **Python 3.10+** (pre-installed on Ubuntu 22.04 / 24.04 / 26.04, zero external pip packages needed).
+
+### 1. Install
+```bash
+curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
+```
+Or install from a release `.deb` / standalone `.pyz` zipapp:
+```bash
+sudo apt install ./imedoc_0.1.0_all.deb
+# or run directly from source without installing:
+PYTHONPATH=src python3 -m imedoc doctor
+```
+
+### 2. Diagnose your current system (read-only)
+```bash
+imedoc doctor
+```
+
+### 3. Set up or safely fix apps (with `--dry-run` preview & lossless rollback)
+```bash
+# Preview smart setup plan recommended for your desktop + Wayland/X11 session
+imedoc setup --dry-run
+
+# Preview unified diffs for safe user-local app/env/autostart fixes
+imedoc fix --dry-run
+
+# Apply fixes (automatically saves a SHA-256 verified backup snapshot)
+imedoc fix
+
+# Undo anytime with byte-exact rollback
+imedoc restore latest
+```
+
+---
+
+## Real Output Example (Ubuntu 24.04.5 LTS)
+
+```text
+====================================================================
+  imedoc — Linux IME Health Report
+====================================================================
+
+[System Summary]
+  OS         : Ubuntu 24.04.5 LTS (x86_64)
+  Desktop    : gnome (raw: n/a)
+  Session    : x11
+  Framework  : ibus (im-config: ibus)
+  Daemons    : ibus
+  Apps found : 8 tracked CJK-sensitive desktop entries
+  Recommended preset for this environment: fcitx5-rime
+
+[Diagnostic Findings]
+  [WARN ] IME001 Residual Fcitx 4 config packages left behind (fcitx-bin)
+          -> Fix : Clean residual configs: `sudo apt purge fcitx-bin`
+  [WARN ] IME003 Only Ubuntu default `ibus-libpinyin` is installed
+          -> Fix : Run `imedoc setup --preset fcitx5-rime` to upgrade to a modern Rime/Fcitx5 stack.
+  [WARN ] IME013 6 desktop app(s) lack IME compatibility overrides (auto-fixable)
+          Affected: WeChat Linux (wechat.desktop), WPS Office (wps-office-*.desktop)...
+          -> Fix : Run `imedoc fix --dry-run` to preview safe user-local `.desktop` overrides.
+  [INFO ] IME014 Deprecated `~/.pam_environment` file detected
+```
+
+---
+
+## Core Features
+
+- **14 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
+  Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status, invalid `=fcitx5` env tokens, missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, missing `fonts-noto-cjk`, missing autostart, and broken app launchers.
+- **Desktop & Session-Aware Setup Presets (`imedoc setup`)**:
+  - `gnome-ibus-rime` — Native GNOME Wayland stability (`ibus-rime` + `rime-ice`, zero Mutter protocol conflicts)
+  - `fcitx5-rime` — Full-featured `Fcitx5` + `Rime` + `rime-ice` (best for KDE/Sway/X11 & power users)
+  - `fcitx5-wanxiang` — `Fcitx5` + `Rime` + `rime-wanxiang` with `librime-plugin-octagram`
+  - `fcitx5-pinyin` — Zero-YAML `Fcitx5` Pinyin + optional CloudPinyin
+  - `ja-mozc` / `ko-hangul` — Japanese & Korean CJK presets
+- **Safe User-Local App Compatibility Fixer (`imedoc fix`)**:
+  Automatically scans and patches **VS Code, Cursor, Windsurf, Google Chrome, Chromium, Obsidian, Discord, WeChat Linux, WPS Office, and JetBrains IDEs** via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so `apt upgrade` never wipes your fixes.
+  - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).
+  - Strictly idempotent: running `imedoc fix` twice produces zero duplicate flags.
+- **Atomic Backup & SHA-256 Verified Rollback (`imedoc restore`)**:
+  Every fix creates a timestamped snapshot in `~/.local/state/imedoc/backups/` with SHA-256 checksums so `imedoc restore latest` restores modified files byte-for-byte and removes newly created overrides.
+- **Bilingual CLI**: Auto-detects `LANG` or switch explicitly with `--lang en` / `--lang zh`.
+
+---
+
+## Comparison with Alternatives
+
+| Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`imedoc`** | **Yes (14 rules + JSON)** | **Yes** | **Yes (user-local)** | **Yes (SHA-256)** | **Yes** |
+| `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
+| `oh-my-rime` | Rime config only | No | No | No | No |
+| `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |
+| One-off bash scripts | No | Hardcoded Fcitx5 | Rarely / mutates `/usr` | No | Yes |
+
+---
+
+## License & Upstream Transparency
+
+- **`imedoc` itself is licensed under the [MIT License](LICENSE).**
+- `imedoc` **never bundles** third-party GPL dictionaries, CC-BY models, or proprietary commercial binaries/weights (such as Sogou or WeChat IME binaries).
+- During `imedoc setup`, system packages are installed via your distribution's official `apt` repositories, and open-source Rime schemas (`iDvel/rime-ice` [GPL-3.0], `amzxyz/rime_wanxiang` [CC-BY-4.0]) are cloned directly from their official upstream repositories with explicit attribution shown beforehand.

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Bytecode syntax check
+        run: python3 -m compileall -q src tests scripts
+      - name: Run test suite
+        env:
+          PYTHONPATH: src
+        run: python3 -m unittest discover -s tests -v
+      - name: Build and smoke-test zipapp
+        run: |
+          python3 scripts/build_zipapp.py
+          ./dist/imedoc.pyz --version
+          ./dist/imedoc.pyz presets --json > /dev/null
+      - name: Build and inspect .deb package
+        if: matrix.python-version == '3.12'
+        run: |
+          python3 scripts/build_deb.py
+          dpkg-deb -I dist/imedoc_*.deb
+          dpkg-deb -c dist/imedoc_*.deb

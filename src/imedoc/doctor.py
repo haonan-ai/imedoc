@@ -1,0 +1,461 @@
+"""Structured 14-rule Linux IME health diagnostic engine."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from .apps import resolve_app_patch_spec
+from .desktop import exec_needs_patch
+from .i18n import t
+from .models import Finding, SystemSnapshot
+from .presets import recommend_preset
+
+FCITX4_PACKAGES = ("fcitx-bin", "fcitx", "fcitx-frontend-gtk3", "sogoupinyin")
+FCITX5_FRONTENDS = (
+    "fcitx5-frontend-gtk3",
+    "fcitx5-frontend-gtk4",
+    "fcitx5-frontend-qt5",
+    "fcitx5-frontend-qt6",
+)
+
+
+def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
+    """Evaluate all 14 diagnostic rules against a SystemSnapshot."""
+    findings: list[Finding] = []
+    fw = snapshot.active_framework
+
+    # IME001: Legacy Fcitx4 / Sogou Pinyin installed or residual config
+    fcitx4_installed = [p for p in FCITX4_PACKAGES if snapshot.is_installed(p)]
+    fcitx4_residual = [p for p in FCITX4_PACKAGES if snapshot.has_residual(p)]
+    if fcitx4_installed:
+        pkgs_str = ", ".join(fcitx4_installed)
+        findings.append(
+            Finding(
+                code="IME001",
+                severity="ERROR",
+                title_en=f"Legacy Fcitx 4 / Sogou packages installed ({pkgs_str})",
+                title_zh=f"检测到旧版 Fcitx 4 / 搜狗输入法包（{pkgs_str}）",
+                detail_en="Legacy Fcitx 4 and Sogou Pinyin Linux conflict with Fcitx5/IBus and frequently crash or fail under Wayland on Ubuntu 24.04+.",
+                detail_zh="旧版 Fcitx 4 与搜狗输入法 Linux 版已年久失修，与 Fcitx5/IBus 冲突，在 Ubuntu 24.04+ Wayland 下极易闪退或无法唤起。",
+                suggestion_en=f"Remove legacy packages: `sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove`",
+                suggestion_zh=f"彻底卸载旧版包：`sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove`",
+            )
+        )
+    elif fcitx4_residual:
+        pkgs_str = ", ".join(fcitx4_residual)
+        findings.append(
+            Finding(
+                code="IME001",
+                severity="WARN",
+                title_en=f"Residual Fcitx 4 config packages left behind ({pkgs_str})",
+                title_zh=f"检测到旧版 Fcitx 4 残留配置包（{pkgs_str}）",
+                detail_en="Removed packages left residual config files (`rc` state in dpkg), which can confuse im-config or XDG hooks.",
+                detail_zh="dpkg 中存在处于 `rc` 状态的旧版 Fcitx 4 残留配置，可能干扰 im-config 或桌面环境启动钩子。",
+                suggestion_en=f"Clean residual configs: `sudo apt purge {' '.join(fcitx4_residual)}`",
+                suggestion_zh=f"清理残留配置：`sudo apt purge {' '.join(fcitx4_residual)}`",
+            )
+        )
+
+    # IME002: Dual IME framework conflict (running daemons or im-config mismatch)
+    if "fcitx5" in snapshot.running_daemons and "ibus" in snapshot.running_daemons:
+        findings.append(
+            Finding(
+                code="IME002",
+                severity="ERROR",
+                title_en="Both Fcitx5 and IBus daemons are running simultaneously",
+                title_zh="Fcitx5 与 IBus 守护进程同时运行（框架冲突）",
+                detail_en="Running both `fcitx5` and `ibus-daemon` causes hotkey hijacking, input focus resets, and disappearing candidate boxes.",
+                detail_zh="同时运行 `fcitx5` 与 `ibus-daemon` 会互相抢占键盘焦点，导致快捷键失效或候选框闪烁消失。",
+                suggestion_en="Commit to one framework via `im-config -n fcitx5` (or `im-config -n ibus`) and log out/in.",
+                suggestion_zh="通过 `im-config -n fcitx5`（或 `im-config -n ibus`）明确单一框架并注销重新登录。",
+            )
+        )
+    elif snapshot.is_installed("fcitx5") and snapshot.im_config_active == "ibus":
+        findings.append(
+            Finding(
+                code="IME002",
+                severity="WARN",
+                title_en="Fcitx5 is installed, but im-config is still active on IBus",
+                title_zh="已安装 Fcitx5，但系统 im-config 当前仍指向 IBus",
+                detail_en="Applications launched by the desktop session will default to IBus instead of Fcitx5 unless you switch im-config.",
+                detail_zh="桌面会话启动的应用会默认走 IBus 而非 Fcitx5，造成「装了 Fcitx5 却切不出来」的典型故障。",
+                suggestion_en="Switch system framework with `im-config -n fcitx5` and re-login (or stick with `ibus-rime`).",
+                suggestion_zh="若打算用 Fcitx5，请运行 `im-config -n fcitx5` 并注销重登；若打算用 IBus，推荐配合 `ibus-rime`。",
+            )
+        )
+
+    # IME003: Stuck on default Ubuntu ibus-libpinyin only
+    if (
+        fw == "ibus"
+        and snapshot.is_installed("ibus-libpinyin")
+        and not snapshot.is_installed("ibus-rime")
+        and not snapshot.is_installed("fcitx5")
+    ):
+        rec_id, _, _ = recommend_preset(snapshot)
+        findings.append(
+            Finding(
+                code="IME003",
+                severity="WARN",
+                title_en="Only Ubuntu default `ibus-libpinyin` is installed",
+                title_zh="当前仅安装了 Ubuntu 默认自带的 `ibus-libpinyin`（智能拼音）",
+                detail_en="`ibus-libpinyin` ships with an outdated dictionary and weak typo/long-sentence handling, which is the #1 reason users find Ubuntu Chinese typing frustrating.",
+                detail_zh="系统自带 `ibus-libpinyin` 默认词库陈旧、整句与容错能力较弱，是 Ubuntu 中文输入体验不佳的首要原因。",
+                suggestion_en=f"Run `imedoc setup --preset {rec_id}` to upgrade to a modern Rime/Fcitx5 stack.",
+                suggestion_zh=f"运行 `imedoc setup --preset {rec_id}` 一键升级到现代开源词库方案。",
+            )
+        )
+
+    # IME004: GNOME + Wayland + Fcitx5 protocol trade-off notice
+    if snapshot.desktop == "gnome" and snapshot.session_type == "wayland" and fw == "fcitx5":
+        findings.append(
+            Finding(
+                code="IME004",
+                severity="WARN",
+                title_en="GNOME Wayland lacks `zwp_input_method_v2` protocol for Fcitx5",
+                title_zh="GNOME Wayland 原生不支持 Fcitx5 所需的 `zwp_input_method_v2` 协议",
+                detail_en="GNOME Mutter tightly couples native Wayland text-input to IBus. Fcitx5 still works on GNOME Wayland, but Electron/Chromium apps need XWayland overrides and candidate styling benefits from Kimpanel.",
+                detail_zh="GNOME Mutter 将原生 Wayland 文本输入深度绑定在 IBus 上。Fcitx5 在 GNOME Wayland 下可用，但 Electron/Chromium 需做 XWayland 适配且建议装 Kimpanel 扩展；若追求零折腾可改用 `gnome-ibus-rime`。",
+                suggestion_en="Run `imedoc fix` to configure GNOME-safe app overrides, or switch to `imedoc setup --preset gnome-ibus-rime`.",
+                suggestion_zh="运行 `imedoc fix` 应用 GNOME Wayland 安全覆盖，或切换至更原生的 `imedoc setup --preset gnome-ibus-rime`。",
+            )
+        )
+
+    # IME005: GNOME + Fcitx5 missing Kimpanel extension
+    if snapshot.desktop == "gnome" and fw == "fcitx5" and (not snapshot.kimpanel_installed or snapshot.kimpanel_enabled is False):
+        status_en = "installed but disabled" if snapshot.kimpanel_installed else "not installed"
+        status_zh = "已安装但未启用" if snapshot.kimpanel_installed else "未安装"
+        findings.append(
+            Finding(
+                code="IME005",
+                severity="WARN",
+                title_en=f"GNOME Shell extension `kimpanel@kde.org` is {status_en}",
+                title_zh=f"GNOME 扩展 `kimpanel@kde.org` {status_zh}",
+                detail_en="Without Kimpanel on GNOME, Fcitx5 tray integration and candidate popup positioning under Wayland often misbehave or emit startup warnings.",
+                detail_zh="在 GNOME 下缺少或未启用 Kimpanel 扩展时，Fcitx5 托盘集成与候选框定位容易异常，并可能反复弹出缺少 kimpanel 警告。",
+                suggestion_en="Install 'Input Method Panel' (kimpanel@kde.org) from extensions.gnome.org (or Extension Manager) and enable it.",
+                suggestion_zh="通过 Extension Manager 或 extensions.gnome.org 安装并启用「Input Method Panel (`kimpanel@kde.org`)」。",
+            )
+        )
+
+    # IME006: Environment variable traps
+    bad_fcitx5_token = [
+        o for o in snapshot.env_occurrences
+        if o.key in {"GTK_IM_MODULE", "QT_IM_MODULE", "XMODIFIERS"}
+        and ("fcitx5" in o.value)
+    ]
+    if bad_fcitx5_token:
+        locs = ", ".join(f"{o.key}={o.value} ({o.source})" for o in bad_fcitx5_token)
+        findings.append(
+            Finding(
+                code="IME006",
+                severity="ERROR",
+                title_en="Invalid `fcitx5` value in IM environment variable(s) (must be `fcitx`)",
+                title_zh="环境变量中误填了 `fcitx5`（必须写为 `fcitx`）",
+                detail_en=f"Found: {locs}. Qt5/GTK/WPS/WeChat only recognize `fcitx` (and `@im=fcitx`), NOT `fcitx5`.",
+                detail_zh=f"检测到：{locs}。Qt5/GTK/WPS/微信等只识别 `fcitx` 与 `@im=fcitx`，写成 `fcitx5` 会导致无法唤出输入法。",
+                suggestion_en="Run `imedoc fix` to write clean user-level environment.d config and replace invalid `fcitx5` tokens.",
+                suggestion_zh="运行 `imedoc fix` 修正环境变量为标准 `fcitx`。",
+                auto_fixable=True,
+                fix_category="env",
+            )
+        )
+
+    # Conflicting env var values across files
+    by_key: dict[str, set[str]] = {}
+    for o in snapshot.env_occurrences:
+        if o.key in {"GTK_IM_MODULE", "QT_IM_MODULE", "XMODIFIERS"}:
+            by_key.setdefault(o.key, set()).add(o.value)
+    conflicting_keys = {k: sorted(vs) for k, vs in by_key.items() if len(vs) > 1}
+    if conflicting_keys:
+        desc = "; ".join(f"{k}: {vs}" for k, vs in conflicting_keys.items())
+        findings.append(
+            Finding(
+                code="IME006",
+                severity="ERROR",
+                title_en="Conflicting IME environment variables across startup files",
+                title_zh="多个启动配置文件中存在互相冲突的输入法环境变量",
+                detail_en=f"Conflicting values found ({desc}), causing inconsistent IME behavior between terminal-launched and menu-launched apps.",
+                detail_zh=f"检测到冲突赋值（{desc}），会导致终端启动与图标启动的应用输入法行为不一致。",
+                suggestion_en="Consolidate IME env vars into `~/.config/environment.d/60-imedoc.conf` and remove stale duplicates.",
+                suggestion_zh="建议统一收敛到 `~/.config/environment.d/60-imedoc.conf` 并清理过时重复项。",
+                auto_fixable=True,
+                fix_category="env",
+            )
+        )
+
+    # Wayland + Fcitx5 global GTK_IM_MODULE warning (per official Fcitx5 Wayland Wiki)
+    if snapshot.session_type == "wayland" and fw == "fcitx5" and snapshot.desktop != "gnome":
+        gtk_global = [o for o in snapshot.env_occurrences if o.key == "GTK_IM_MODULE" and o.value == "fcitx"]
+        if gtk_global:
+            srcs = ", ".join(o.source for o in gtk_global)
+            findings.append(
+                Finding(
+                    code="IME006",
+                    severity="WARN",
+                    title_en="Global `GTK_IM_MODULE=fcitx` set on native Wayland compositor",
+                    title_zh="在原生 Wayland 合成器下设置了全局 `GTK_IM_MODULE=fcitx`",
+                    detail_en=f"Found in {srcs}. Official Fcitx5 Wayland guidance recommends leaving global GTK_IM_MODULE unset on compositors supporting text-input-v3 so native GTK3/GTK4 apps use Wayland IME cleanly.",
+                    detail_zh=f"在 {srcs} 中发现全局设置。Fcitx5 官方 Wayland 文档建议在支持 text-input-v3 的合成器上不全局设置 GTK_IM_MODULE，以免原生 GTK 应用候选框定位错乱。",
+                    suggestion_en="Prefer `XMODIFIERS=@im=fcitx` globally and per-app overrides where needed.",
+                    suggestion_zh="建议全局仅保留 `XMODIFIERS=@im=fcitx`，仅对特定 XWayland/Qt 应用做应用级注入。",
+                )
+            )
+
+    # Missing XMODIFIERS when using Fcitx5
+    has_xmod = any(o.key == "XMODIFIERS" and "fcitx" in o.value for o in snapshot.env_occurrences) or (
+        "fcitx" in snapshot.process_env.get("XMODIFIERS", "")
+    )
+    if fw == "fcitx5" and not has_xmod:
+        findings.append(
+            Finding(
+                code="IME006",
+                severity="WARN",
+                title_en="`XMODIFIERS=@im=fcitx` is not configured for Fcitx5",
+                title_zh="未配置 Fcitx5 必需的 `XMODIFIERS=@im=fcitx` 环境变量",
+                detail_en="X11 and XWayland applications rely on `XMODIFIERS=@im=fcitx` to communicate with Fcitx5.",
+                detail_zh="X11 与 XWayland 应用依赖 `XMODIFIERS=@im=fcitx` 连接 Fcitx5，缺失会导致旧版或混合应用无法打中文。",
+                suggestion_en="Run `imedoc fix` to write `~/.config/environment.d/60-imedoc.conf`.",
+                suggestion_zh="运行 `imedoc fix` 自动写入 `~/.config/environment.d/60-imedoc.conf`。",
+                auto_fixable=True,
+                fix_category="env",
+            )
+        )
+
+    # IME007: Missing Fcitx5 XDG autostart on Ubuntu 24.04+
+    if fw == "fcitx5" and not snapshot.fcitx5_autostart_exists:
+        findings.append(
+            Finding(
+                code="IME007",
+                severity="WARN",
+                title_en="Fcitx5 XDG autostart entry is missing",
+                title_zh="缺少 Fcitx5 开机自启配置（`~/.config/autostart/fcitx5.desktop`）",
+                detail_en="On Ubuntu 24.04+ GNOME sessions, Fcitx5 often fails to auto-launch at login unless an XDG autostart desktop entry exists.",
+                detail_zh="Ubuntu 24.04+ GNOME 会话中，缺少 XDG 自启文件常导致重启后输入法未启动，需要手动敲 `fcitx5 -d`。",
+                suggestion_en="Run `imedoc fix` to create `~/.config/autostart/fcitx5.desktop`.",
+                suggestion_zh="运行 `imedoc fix` 一键创建 `~/.config/autostart/fcitx5.desktop`。",
+                auto_fixable=True,
+                fix_category="autostart",
+            )
+        )
+
+    # IME008: Missing Fcitx5 toolkit frontend modules
+    if fw == "fcitx5" and not snapshot.is_installed("fcitx5-frontend-all"):
+        missing_fe = [pkg for pkg in FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
+        if missing_fe:
+            pkgs_str = ", ".join(missing_fe)
+            findings.append(
+                Finding(
+                    code="IME008",
+                    severity="ERROR",
+                    title_en=f"Missing Fcitx5 toolkit frontend(s): {pkgs_str}",
+                    title_zh=f"缺少 Fcitx5 工具包前端模块：{pkgs_str}",
+                    detail_en="Missing GTK3/GTK4/Qt5/Qt6 frontends cause Fcitx5 to silently fail inside apps built with those toolkits.",
+                    detail_zh="缺少对应 GTK/Qt 前端模块会导致该类应用内完全无法呼出 Fcitx5 候选框。",
+                    suggestion_en=f"Install frontends: `sudo apt install {' '.join(missing_fe)}` (or `fcitx5-frontend-all`).",
+                    suggestion_zh=f"安装缺失前端：`sudo apt install {' '.join(missing_fe)}`（或直接装 `fcitx5-frontend-all`）。",
+                )
+            )
+
+    # IME009 & IME010: Rime dictionary quality & Lua/Octagram plugin dependencies
+    rime_fw = "fcitx5" if snapshot.is_installed("fcitx5-rime") else ("ibus" if snapshot.is_installed("ibus-rime") else None)
+    if rime_fw:
+        markers = snapshot.rime_dirs.get(rime_fw, [])
+        if "rime-ice" not in markers and "rime-wanxiang" not in markers:
+            findings.append(
+                Finding(
+                    code="IME009",
+                    severity="WARN",
+                    title_en=f"Rime ({rime_fw}) is using minimal default schema (no rime-ice / rime-wanxiang detected)",
+                    title_zh=f"Rime（{rime_fw}）尚未配置现代词库（未检测到雾凇/万象拼音）",
+                    detail_en="Rime's built-in Luna Pinyin dictionary is tiny and dated. Modern schemas like rime-ice or rime-wanxiang dramatically improve accuracy.",
+                    detail_zh="Rime 默认自带的明月拼音词库偏小且老旧，配置雾凇拼音（rime-ice）或万象拼音后打字体验会质变。",
+                    suggestion_en=f"Run `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` to deploy rime-ice cleanly.",
+                    suggestion_zh=f"运行 `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` 一键部署现代词库。",
+                )
+            )
+        if ("rime-ice" in markers or "rime-wanxiang" in markers or "lua-scripts" in markers) and not snapshot.is_installed("librime-plugin-lua"):
+            findings.append(
+                Finding(
+                    code="IME010",
+                    severity="ERROR",
+                    title_en="Rime Lua schema detected, but `librime-plugin-lua` is NOT installed",
+                    title_zh="检测到雾凇/万象等 Lua 方案，但未安装 `librime-plugin-lua`",
+                    detail_en="Without `librime-plugin-lua`, Rime silently drops Lua filters/translators (date/time, smart candidate sorting, punctuation helpers) or fails deployment.",
+                    detail_zh="缺少 `librime-plugin-lua` 会导致雾凇/万象拼音的 Lua 滤镜、日期/计算器与词序优化静默失效或部署报错。",
+                    suggestion_en="Install plugin: `sudo apt install librime-plugin-lua` and re-deploy Rime.",
+                    suggestion_zh="安装插件：`sudo apt install librime-plugin-lua`，然后重新部署 Rime。",
+                )
+            )
+        if ("rime-wanxiang" in markers or "octagram-model" in markers) and not snapshot.is_installed("librime-plugin-octagram"):
+            findings.append(
+                Finding(
+                    code="IME010",
+                    severity="WARN",
+                    title_en="Rime Wanxiang / grammar model detected, but `librime-plugin-octagram` is missing",
+                    title_zh="检测到万象拼音/语法模型，但未安装 `librime-plugin-octagram`",
+                    detail_en="Grammar-model long-sentence scoring requires `librime-plugin-octagram`.",
+                    detail_zh="万象长句语法模型依赖 `librime-plugin-octagram` 插件才能生效。",
+                    suggestion_en="Install plugin: `sudo apt install librime-plugin-octagram` and re-deploy Rime.",
+                    suggestion_zh="安装插件：`sudo apt install librime-plugin-octagram`，然后重新部署 Rime。",
+                )
+            )
+
+    # IME011: Missing CJK fonts
+    if not snapshot.is_installed("fonts-noto-cjk") and not snapshot.is_installed("fonts-noto-cjk-extra"):
+        findings.append(
+            Finding(
+                code="IME011",
+                severity="WARN",
+                title_en="CJK system fonts (`fonts-noto-cjk`) not installed",
+                title_zh="未安装 CJK 系统字体包（`fonts-noto-cjk`）",
+                detail_en="Missing CJK fonts can cause candidate popups or apps to render missing glyphs (tofu boxes).",
+                detail_zh="缺少 CJK 字体可能导致候选框或部分桌面软件中的生僻汉字显示为方块乱码。",
+                suggestion_en="Install CJK fonts: `sudo apt install fonts-noto-cjk`",
+                suggestion_zh="安装字体：`sudo apt install fonts-noto-cjk`",
+            )
+        )
+
+    # IME012: Daemon not running in graphical session
+    if snapshot.session_type in {"wayland", "x11"} and fw in {"fcitx5", "ibus"} and fw not in snapshot.running_daemons:
+        findings.append(
+            Finding(
+                code="IME012",
+                severity="ERROR",
+                title_en=f"Expected IME daemon `{fw}` is not running in this {snapshot.session_type} session",
+                title_zh=f"当前图形会话（{snapshot.session_type}）中 `{fw}` 守护进程未运行",
+                detail_en="Even with packages installed, input switching will not respond until the daemon is active.",
+                detail_zh="即使已装包，守护进程未拉起时按切换快捷键也不会有任何响应。",
+                suggestion_en=f"Start daemon now (`{'fcitx5 -d' if fw == 'fcitx5' else 'ibus-daemon -drx'}`) and check autostart.",
+                suggestion_zh=f"立即拉起进程（`{'fcitx5 -d' if fw == 'fcitx5' else 'ibus-daemon -drx'}`）并检查开机自启。",
+            )
+        )
+
+    # IME013: App-level compatibility scan (VS Code, Cursor, Chrome, Obsidian, WeChat, WPS, Discord, JetBrains)
+    apps_needing_fix: list[tuple[str, str, str]] = []
+    for app in snapshot.installed_apps:
+        spec, reason_en, reason_zh = resolve_app_patch_spec(app, snapshot)
+        if spec is None:
+            continue
+        try:
+            content = app.active_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if exec_needs_patch(content, spec):
+            apps_needing_fix.append((f"{app.display_name} ({app.desktop_filename})", reason_en, reason_zh))
+
+    if apps_needing_fix:
+        names = ", ".join(item[0] for item in apps_needing_fix)
+        findings.append(
+            Finding(
+                code="IME013",
+                severity="WARN",
+                title_en=f"{len(apps_needing_fix)} desktop app(s) lack IME compatibility overrides",
+                title_zh=f"检测到 {len(apps_needing_fix)} 个已安装应用缺少输入法兼容配置",
+                detail_en=f"Affected: {names}. These apps commonly fail to invoke CJK IME or freeze candidate windows under {snapshot.desktop}/{snapshot.session_type} ({fw}).",
+                detail_zh=f"受影响应用：{names}。在当前 {snapshot.desktop}/{snapshot.session_type}（{fw}）环境下容易出现打不出中文或候选框不跟随。",
+                suggestion_en="Run `imedoc fix --dry-run` to preview safe user-local `.desktop` overrides under `~/.local/share/applications/`.",
+                suggestion_zh="运行 `imedoc fix --dry-run` 预览 `~/.local/share/applications/` 下的用户态无损修复方案。",
+                auto_fixable=True,
+                fix_category="app",
+            )
+        )
+
+    # IME014: Deprecated ~/.pam_environment
+    if snapshot.pam_environment_exists:
+        findings.append(
+            Finding(
+                code="IME014",
+                severity="INFO",
+                title_en="Deprecated `~/.pam_environment` file detected",
+                title_zh="检测到已弃用的 `~/.pam_environment` 文件",
+                detail_en="Ubuntu 22.04+ deprecated PAM user env reading; IME variables stored there are often ignored silently.",
+                detail_zh="Ubuntu 22.04+ 已弃用 `~/.pam_environment`，写在其中的输入法环境变量往往静默失效。",
+                suggestion_en="Move IME variables to `~/.config/environment.d/60-imedoc.conf` (via `imedoc fix`).",
+                suggestion_zh="建议迁移至 `~/.config/environment.d/60-imedoc.conf`（运行 `imedoc fix` 自动处理）。",
+            )
+        )
+
+    if not findings:
+        findings.append(
+            Finding(
+                code="IME000",
+                severity="OK",
+                title_en="IME stack looks healthy",
+                title_zh="当前输入法栈状态健康",
+                detail_en="No framework conflicts, missing dependencies, or app compatibility gaps detected.",
+                detail_zh="未检测到框架冲突、依赖缺失或应用兼容缺口。",
+            )
+        )
+
+    return findings
+
+
+def render_doctor_report(
+    snapshot: SystemSnapshot,
+    findings: list[Finding],
+    lang: str = "en",
+    as_json: bool = False,
+) -> str:
+    rec_id, rec_en, rec_zh = recommend_preset(snapshot)
+    counts = {
+        "errors": sum(1 for f in findings if f.severity == "ERROR"),
+        "warnings": sum(1 for f in findings if f.severity == "WARN"),
+        "infos": sum(1 for f in findings if f.severity == "INFO"),
+        "oks": sum(1 for f in findings if f.severity == "OK"),
+        "fixable": sum(1 for f in findings if f.auto_fixable),
+    }
+
+    if as_json:
+        payload: dict[str, Any] = {
+            "system": snapshot.to_dict(),
+            "recommendation": {
+                "preset": rec_id,
+                "reason": rec_zh if lang == "zh" else rec_en,
+            },
+            "summary": counts,
+            "findings": [f.to_dict(lang) for f in findings],
+        }
+        return json.dumps(payload, indent=2, ensure_ascii=False)
+
+    lines: list[str] = []
+    lines.append("=" * 68)
+    lines.append(f"  {t('banner_doctor', lang)}")
+    lines.append("=" * 68)
+    lines.append(f"\n[{t('system_summary', lang)}]")
+    lines.append(f"  OS         : {snapshot.os_name} ({snapshot.arch})")
+    lines.append(f"  Desktop    : {snapshot.desktop} (raw: {snapshot.raw_desktop or 'n/a'})")
+    lines.append(f"  Session    : {snapshot.session_type}")
+    lines.append(f"  Framework  : {snapshot.active_framework} (im-config: {snapshot.im_config_active or 'n/a'})")
+    lines.append(f"  Daemons    : {', '.join(sorted(snapshot.running_daemons)) or 'none detected'}")
+    lines.append(f"  Apps found : {len(snapshot.installed_apps)} tracked CJK-sensitive desktop entries")
+    lines.append(
+        "  "
+        + t(
+            "recommended_preset",
+            lang,
+            preset=rec_id,
+            reason=rec_zh if lang == "zh" else rec_en,
+        )
+    )
+
+    lines.append(f"\n[{t('findings_header', lang)}]")
+    for f in findings:
+        title = f.title_zh if lang == "zh" else f.title_en
+        detail = f.detail_zh if lang == "zh" else f.detail_en
+        sug = f.suggestion_zh if lang == "zh" else f.suggestion_en
+        tag = f"[{f.severity:<5}] {f.code}"
+        fix_badge = " (auto-fixable)" if f.auto_fixable else ""
+        lines.append(f"  {tag} {title}{fix_badge}")
+        lines.append(f"          {detail}")
+        if sug:
+            prefix = "建议" if lang == "zh" else "Fix "
+            lines.append(f"          -> {prefix}: {sug}")
+
+    lines.append("\n" + "-" * 68)
+    lines.append(t("summary_counts", lang, **counts))
+    if counts["fixable"] > 0:
+        lines.append(t("next_run_fix", lang))
+    elif counts["errors"] == 0 and counts["warnings"] == 0:
+        lines.append(t("all_healthy", lang))
+    return "\n".join(lines)

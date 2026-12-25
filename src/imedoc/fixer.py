@@ -1,0 +1,232 @@
+"""Safe user-local fix planner, diff previewer, and transactional applier."""
+
+from __future__ import annotations
+
+import difflib
+import re
+import subprocess
+from pathlib import Path
+
+from .apps import resolve_app_patch_spec
+from .backup import create_backup
+from .desktop import patch_desktop_content
+from .models import FileFixAction, SystemSnapshot
+
+FCITX5_AUTOSTART_CONTENT = """[Desktop Entry]
+Type=Application
+Name=Fcitx 5
+Comment=Start Fcitx 5 Input Method
+Exec=fcitx5 -d
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+"""
+
+MANAGED_ENV_FILENAME = "60-imedoc.conf"
+
+
+def _build_env_d_content(snapshot: SystemSnapshot, framework: str) -> str:
+    lines = [
+        "# Managed by imedoc — safe user-level IME environment variables",
+        "# Undo anytime via `imedoc restore`",
+    ]
+    if framework == "fcitx5":
+        lines.append("XMODIFIERS=@im=fcitx")
+        if snapshot.session_type == "x11" or snapshot.desktop == "gnome":
+            # On X11 or GNOME Wayland (where Mutter lacks input-method-v2), toolkit IM modules are needed
+            lines.append("GTK_IM_MODULE=fcitx")
+            lines.append("QT_IM_MODULE=fcitx")
+        else:
+            # On KDE/Sway/Hyprland Wayland, keep GTK_IM_MODULE unset for native text-input-v3
+            lines.append("QT_IM_MODULE=fcitx")
+        lines.append("SDL_IM_MODULE=fcitx")
+    elif framework == "ibus":
+        lines.append("XMODIFIERS=@im=ibus")
+        lines.append("QT_IM_MODULE=ibus")
+        if snapshot.session_type == "x11":
+            lines.append("GTK_IM_MODULE=ibus")
+    return "\n".join(lines) + "\n"
+
+
+def _sanitize_fcitx5_token_in_file(content: str) -> str:
+    """Replace invalid `=fcitx5` / `@im=fcitx5` tokens with `=fcitx` / `@im=fcitx`."""
+    content = re.sub(r"(@im=)fcitx5\b", r"\1fcitx", content)
+    content = re.sub(
+        r"^(\s*(?:export\s+)?(?:GTK_IM_MODULE|QT_IM_MODULE|SDL_IM_MODULE|GLFW_IM_MODULE)\s*=\s*[\"']?)fcitx5([\"']?\s*)$",
+        r"\1fcitx\2",
+        content,
+        flags=re.MULTILINE,
+    )
+    return content
+
+
+def plan_fixes(
+    snapshot: SystemSnapshot,
+    target_framework: str | None = None,
+    only_apps: set[str] | None = None,
+    include_env: bool = True,
+    include_autostart: bool = True,
+    include_apps: bool = True,
+) -> list[FileFixAction]:
+    """Compute a deterministic, idempotent list of user-local FileFixActions."""
+    fw = target_framework or snapshot.active_framework
+    if fw not in {"fcitx5", "ibus"}:
+        return []
+
+    home = snapshot.home_dir
+    actions: list[FileFixAction] = []
+
+    # 1. Fix invalid `fcitx5` token in user-writable env files
+    if include_env:
+        seen_paths: set[Path] = set()
+        for occ in snapshot.env_occurrences:
+            if "fcitx5" not in occ.value:
+                continue
+            p = Path(occ.source)
+            # Only auto-edit files inside user's home directory (never mutate /etc without explicit sudo)
+            try:
+                p.resolve().relative_to(home.resolve())
+            except ValueError:
+                continue
+            if p in seen_paths or not p.is_file():
+                continue
+            seen_paths.add(p)
+            orig = p.read_text(encoding="utf-8", errors="replace")
+            fixed = _sanitize_fcitx5_token_in_file(orig)
+            if fixed != orig:
+                actions.append(
+                    FileFixAction(
+                        action_id=f"env-sanitize:{p.name}",
+                        category="env",
+                        target_path=p,
+                        description_en=f"Replace invalid `fcitx5` IM token with `fcitx` in {p}",
+                        description_zh=f"将 {p} 中无效的 `fcitx5` 变量值修正为标准 `fcitx`",
+                        original_content=orig,
+                        new_content=fixed,
+                    )
+                )
+
+        # Write clean systemd user environment.d file when needed
+        env_d_file = home / ".config/environment.d" / MANAGED_ENV_FILENAME
+        orig_env_d = env_d_file.read_text(encoding="utf-8", errors="replace") if env_d_file.is_file() else None
+        desired_env_d = _build_env_d_content(snapshot, fw)
+        if orig_env_d != desired_env_d:
+            actions.append(
+                FileFixAction(
+                    action_id="env:environment.d",
+                    category="env",
+                    target_path=env_d_file,
+                    description_en=f"Write clean session IME variables for {fw} ({snapshot.desktop}/{snapshot.session_type})",
+                    description_zh=f"写入适用于 {fw}（{snapshot.desktop}/{snapshot.session_type}）的标准会话环境变量",
+                    original_content=orig_env_d,
+                    new_content=desired_env_d,
+                )
+            )
+
+    # 2. Ensure Fcitx5 XDG autostart exists
+    if include_autostart and fw == "fcitx5":
+        auto_file = home / ".config/autostart/fcitx5.desktop"
+        orig_auto = auto_file.read_text(encoding="utf-8", errors="replace") if auto_file.is_file() else None
+        if orig_auto != FCITX5_AUTOSTART_CONTENT:
+            actions.append(
+                FileFixAction(
+                    action_id="autostart:fcitx5",
+                    category="autostart",
+                    target_path=auto_file,
+                    description_en="Create Fcitx5 XDG autostart desktop entry for Ubuntu GNOME/Wayland",
+                    description_zh="创建 Fcitx5 开机自启配置（~/.config/autostart/fcitx5.desktop）",
+                    original_content=orig_auto,
+                    new_content=FCITX5_AUTOSTART_CONTENT,
+                )
+            )
+
+    # 3. User-local .desktop overrides for CJK-sensitive desktop apps
+    if include_apps:
+        user_apps_dir = home / ".local/share/applications"
+        for app in snapshot.installed_apps:
+            if only_apps and app.app_id not in only_apps:
+                continue
+            spec, reason_en, reason_zh = resolve_app_patch_spec(app, snapshot, target_framework=fw)
+            if spec is None:
+                continue
+            try:
+                source_content = app.active_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            patched = patch_desktop_content(source_content, spec)
+            target_path = user_apps_dir / app.desktop_filename
+            orig_target = target_path.read_text(encoding="utf-8", errors="replace") if target_path.is_file() else None
+            if orig_target == patched:
+                continue
+            actions.append(
+                FileFixAction(
+                    action_id=f"app:{app.desktop_filename}",
+                    category="app",
+                    target_path=target_path,
+                    description_en=f"Patch {app.display_name} ({app.desktop_filename}): {reason_en}",
+                    description_zh=f"修复 {app.display_name}（{app.desktop_filename}）：{reason_zh}",
+                    original_content=orig_target,
+                    new_content=patched,
+                    app_id=app.app_id,
+                )
+            )
+
+    return [a for a in actions if not a.is_noop]
+
+
+def format_diff_preview(actions: list[FileFixAction], lang: str = "en") -> str:
+    blocks: list[str] = []
+    for act in actions:
+        desc = act.description_zh if lang == "zh" else act.description_en
+        blocks.append(f"### [{act.action_id}] {desc}")
+        blocks.append(f"    Target: {act.target_path}")
+        old_lines = (act.original_content or "").splitlines(keepends=True)
+        new_lines = act.new_content.splitlines(keepends=True)
+        diff = difflib.unified_diff(
+            old_lines,
+            new_lines,
+            fromfile=f"a/{act.target_path.name}" if act.original_content is not None else "/dev/null",
+            tofile=f"b/{act.target_path.name}",
+            n=2,
+        )
+        diff_text = "".join(diff)
+        if diff_text:
+            blocks.append(diff_text.rstrip("\n"))
+        blocks.append("")
+    return "\n".join(blocks).rstrip("\n")
+
+
+def apply_fixes(
+    actions: list[FileFixAction],
+    home_dir: Path | None = None,
+    refresh_desktop_db: bool = True,
+) -> tuple[str, Path, list[Path]]:
+    """Back up all targets atomically, write new files, and refresh XDG desktop cache."""
+    if not actions:
+        return "", Path(), []
+
+    home = home_dir or Path.home()
+    targets = [a.target_path for a in actions]
+    backup_id, snap_dir = create_backup(targets, tag="fix", home_dir=home)
+
+    written: list[Path] = []
+    touched_apps = False
+    for act in actions:
+        act.target_path.parent.mkdir(parents=True, exist_ok=True)
+        act.target_path.write_text(act.new_content, encoding="utf-8")
+        written.append(act.target_path)
+        if act.category == "app":
+            touched_apps = True
+
+    if refresh_desktop_db and touched_apps:
+        user_apps_dir = home / ".local/share/applications"
+        try:
+            subprocess.run(
+                ["update-desktop-database", str(user_apps_dir)],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except OSError:
+            pass
+
+    return backup_id, snap_dir, written

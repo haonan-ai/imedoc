@@ -1,0 +1,385 @@
+"""Dependency-injectable system probe for Ubuntu/Linux IME diagnostics."""
+
+from __future__ import annotations
+
+import os
+import platform
+import re
+import subprocess
+from pathlib import Path
+from typing import Callable
+
+from .apps import match_app_rule
+from .desktop import extract_exec_lines
+from .models import EnvVarOccurrence, InstalledApp, PackageStatus, SystemSnapshot
+
+IME_ENV_KEYS = {
+    "GTK_IM_MODULE",
+    "QT_IM_MODULE",
+    "XMODIFIERS",
+    "SDL_IM_MODULE",
+    "GLFW_IM_MODULE",
+    "INPUT_METHOD",
+    "IM_CONFIG_PHASE",
+}
+
+ENV_LINE_RE = re.compile(
+    r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$"
+)
+
+CommandRunner = Callable[[list[str]], tuple[int, str]]
+
+
+def default_command_runner(cmd: list[str]) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return proc.returncode, proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+
+
+def normalize_desktop(raw: str) -> str:
+    low = raw.lower()
+    if "gnome" in low or "ubuntu" in low or "unity" in low:
+        return "gnome"
+    if "kde" in low or "plasma" in low:
+        return "kde"
+    if "xfce" in low:
+        return "xfce"
+    if "sway" in low:
+        return "sway"
+    if "hyprland" in low:
+        return "hyprland"
+    if "cinnamon" in low:
+        return "cinnamon"
+    if "mate" in low:
+        return "mate"
+    return "unknown"
+
+
+def _strip_quotes(val: str) -> str:
+    val = val.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in {'"', "'"}:
+        return val[1:-1]
+    # Strip trailing inline comment outside quotes
+    if " #" in val:
+        val = val.split(" #", 1)[0].strip()
+    return val
+
+
+def parse_env_file(path: Path) -> list[EnvVarOccurrence]:
+    if not path.is_file():
+        return []
+    out: list[EnvVarOccurrence] = []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        m = ENV_LINE_RE.match(stripped)
+        if not m:
+            continue
+        key, raw_val = m.group(1), m.group(2)
+        if key in IME_ENV_KEYS:
+            # Handle PAM syntax like `GTK_IM_MODULE DEFAULT=fcitx`
+            cleaned = _strip_quotes(raw_val)
+            out.append(EnvVarOccurrence(key=key, value=cleaned, source=str(path), line_number=lineno))
+    return out
+
+
+def _is_hidden_desktop_entry(content: str) -> bool:
+    """Return True if [Desktop Entry] declares NoDisplay=true or Hidden=true."""
+    in_main = False
+    for line in content.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_main = stripped == "[Desktop Entry]"
+            continue
+        if in_main and stripped.lower() in {"nodisplay=true", "hidden=true"}:
+            return True
+    return False
+
+
+class SystemProbe:
+    """Collects a complete read-only SystemSnapshot.
+
+    root_dir and home_dir can be overridden for deterministic isolated testing.
+    """
+
+    def __init__(
+        self,
+        root_dir: Path | None = None,
+        home_dir: Path | None = None,
+        env: dict[str, str] | None = None,
+        run_cmd: CommandRunner | None = None,
+        session_override: str | None = None,
+        desktop_override: str | None = None,
+    ) -> None:
+        self.root_dir = root_dir or Path("/")
+        self.home_dir = home_dir or Path.home()
+        self.env = dict(os.environ) if env is None else dict(env)
+        self.run_cmd = run_cmd or default_command_runner
+        self.session_override = session_override
+        self.desktop_override = desktop_override
+
+    def _sys_path(self, rel: str) -> Path:
+        return self.root_dir / rel.lstrip("/")
+
+    def _read_os_release(self) -> tuple[str, str, str, str]:
+        path = self._sys_path("/etc/os-release")
+        data: dict[str, str] = {}
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    data[k.strip()] = _strip_quotes(v)
+        return (
+            data.get("ID", "unknown").lower(),
+            data.get("PRETTY_NAME", data.get("NAME", "Unknown Linux")),
+            data.get("VERSION_ID", ""),
+            data.get("VERSION_CODENAME", ""),
+        )
+
+    def _detect_packages(self) -> dict[str, PackageStatus]:
+        rc, out = self.run_cmd(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n"])
+        pkgs: dict[str, PackageStatus] = {}
+        if rc != 0:
+            return pkgs
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            status = parts[0].strip()[:2]
+            name = parts[1].strip()
+            version = parts[2].strip() if len(parts) > 2 else ""
+            if any(
+                tok in name
+                for tok in ("fcitx", "ibus", "rime", "sogou", "mozc", "hangul", "im-config", "noto-cjk", "kimpanel")
+            ):
+                pkgs[name] = PackageStatus(name=name, state=status, version=version)
+        return pkgs
+
+    def _detect_running_daemons(self) -> set[str]:
+        rc, out = self.run_cmd(["ps", "-eo", "comm"])
+        running: set[str] = set()
+        if rc != 0:
+            return running
+        for line in out.splitlines():
+            comm = line.strip()
+            if comm == "fcitx5":
+                running.add("fcitx5")
+            elif comm == "fcitx":
+                running.add("fcitx4")
+            elif comm in {"ibus-daemon", "ibus-x11"}:
+                running.add("ibus")
+        return running
+
+    def _detect_im_config(self) -> tuple[str, str]:
+        rc, out = self.run_cmd(["im-config", "-m"])
+        if rc != 0:
+            return "", ""
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        # im-config -m outputs 5 lines: active_user, active_sys, active_auto, current_best, effective
+        if len(lines) >= 5:
+            return lines[4], lines[3]
+        if lines:
+            return lines[-1], lines[0]
+        return "", ""
+
+    def _detect_env_occurrences(self) -> list[EnvVarOccurrence]:
+        candidates = [
+            self._sys_path("/etc/environment"),
+            self.home_dir / ".profile",
+            self.home_dir / ".bashrc",
+            self.home_dir / ".zshrc",
+            self.home_dir / ".xprofile",
+            self.home_dir / ".pam_environment",
+        ]
+        env_d = self.home_dir / ".config/environment.d"
+        if env_d.is_dir():
+            candidates.extend(sorted(env_d.glob("*.conf")))
+
+        occurrences: list[EnvVarOccurrence] = []
+        for path in candidates:
+            occurrences.extend(parse_env_file(path))
+        return occurrences
+
+    def _detect_kimpanel(self) -> tuple[bool, bool | None]:
+        ext_paths = [
+            self.home_dir / ".local/share/gnome-shell/extensions/kimpanel@kde.org",
+            self._sys_path("/usr/share/gnome-shell/extensions/kimpanel@kde.org"),
+        ]
+        installed = any(p.is_dir() for p in ext_paths)
+        rc, out = self.run_cmd(["gnome-extensions", "list", "--enabled"])
+        if rc == 0:
+            enabled_list = {ln.strip() for ln in out.splitlines() if ln.strip()}
+            enabled = "kimpanel@kde.org" in enabled_list
+            if enabled:
+                installed = True
+            return installed, enabled
+        return installed, None
+
+    def _detect_rime_dirs(self) -> dict[str, list[str]]:
+        rime_paths = {
+            "fcitx5": self.home_dir / ".local/share/fcitx5/rime",
+            "ibus": self.home_dir / ".config/ibus/rime",
+        }
+        result: dict[str, list[str]] = {}
+        for fw, d in rime_paths.items():
+            if not d.is_dir():
+                continue
+            markers: list[str] = []
+            try:
+                names = {p.name for p in d.iterdir()}
+            except OSError:
+                names = set()
+            if "rime_ice.schema.yaml" in names or "rime_ice.dict.yaml" in names:
+                markers.append("rime-ice")
+            if any("wanxiang" in n for n in names):
+                markers.append("rime-wanxiang")
+            if "rime.lua" in names or (d / "lua").is_dir():
+                markers.append("lua-scripts")
+            if any(n.endswith(".gram") for n in names):
+                markers.append("octagram-model")
+            if not markers and names:
+                markers.append("custom-or-default")
+            result[fw] = markers
+        return result
+
+    def _detect_installed_apps(self) -> list[InstalledApp]:
+        sys_dirs = [
+            (self._sys_path("/usr/share/applications"), False),
+            (self._sys_path("/usr/local/share/applications"), False),
+            (self._sys_path("/var/lib/snapd/desktop/applications"), True),
+            (self._sys_path("/var/lib/flatpak/exports/share/applications"), False),
+        ]
+        user_dir = self.home_dir / ".local/share/applications"
+
+        found_system: dict[str, tuple[Path, bool]] = {}
+        for d, is_snap in sys_dirs:
+            if not d.is_dir():
+                continue
+            for p in sorted(d.glob("*.desktop")):
+                if p.name not in found_system and match_app_rule(p.name) is not None:
+                    found_system[p.name] = (p, is_snap)
+
+        found_user: dict[str, Path] = {}
+        if user_dir.is_dir():
+            for p in sorted(user_dir.glob("*.desktop")):
+                if match_app_rule(p.name) is not None:
+                    found_user[p.name] = p
+
+        all_names = sorted(set(found_system.keys()) | set(found_user.keys()))
+        apps: list[InstalledApp] = []
+        for fname in all_names:
+            rule = match_app_rule(fname)
+            if rule is None:
+                continue
+            sys_entry = found_system.get(fname)
+            sys_path = sys_entry[0] if sys_entry else None
+            is_snap = sys_entry[1] if sys_entry else False
+            user_path = found_user.get(fname)
+            active_path = user_path or sys_path
+            assert active_path is not None
+            try:
+                content = active_path.read_text(encoding="utf-8", errors="replace")
+                if _is_hidden_desktop_entry(content):
+                    continue
+                exec_lines = extract_exec_lines(content)
+            except OSError:
+                exec_lines = ()
+            apps.append(
+                InstalledApp(
+                    app_id=rule.app_id,
+                    display_name=rule.display_name,
+                    category=rule.category,
+                    desktop_filename=fname,
+                    system_path=sys_path,
+                    user_path=user_path,
+                    active_path=active_path,
+                    exec_lines=exec_lines,
+                    is_snap=is_snap,
+                )
+            )
+        return apps
+
+    def _infer_graphical_session_from_gdm(self, os_id: str, desktop: str) -> str | None:
+        gdm_conf = self._sys_path("/etc/gdm3/custom.conf")
+        if gdm_conf.is_file():
+            try:
+                for line in gdm_conf.read_text(encoding="utf-8", errors="replace").splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    if stripped.lower().replace(" ", "") == "waylandenable=false":
+                        return "x11"
+            except OSError:
+                pass
+        if desktop == "gnome" and os_id in {"ubuntu", "debian", "fedora"}:
+            return "wayland"
+        return None
+
+    def collect(self) -> SystemSnapshot:
+        os_id, os_name, os_version, os_codename = self._read_os_release()
+        raw_desktop = self.env.get("XDG_CURRENT_DESKTOP") or self.env.get("DESKTOP_SESSION") or ""
+        desktop = normalize_desktop(self.desktop_override or raw_desktop)
+        session = (self.session_override or self.env.get("XDG_SESSION_TYPE") or "").lower()
+        if not session:
+            if self.env.get("WAYLAND_DISPLAY"):
+                session = "wayland"
+            elif self.env.get("DISPLAY"):
+                session = "x11"
+            else:
+                session = "unknown"
+
+        # If running from SSH/TTY on an Ubuntu desktop machine, infer desktop & session cleanly
+        pkgs = self._detect_packages()
+        if desktop == "unknown":
+            if self._sys_path("/usr/bin/gnome-shell").exists():
+                desktop = "gnome"
+            elif self._sys_path("/usr/bin/plasmashell").exists():
+                desktop = "kde"
+        if session in {"tty", "unknown"} and desktop != "unknown":
+            inferred = self._infer_graphical_session_from_gdm(os_id, desktop)
+            if inferred:
+                session = inferred
+
+        im_active, im_auto = self._detect_im_config()
+        kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
+        autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
+        pam_env = (self.home_dir / ".pam_environment").is_file()
+
+        proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
+
+        return SystemSnapshot(
+            os_id=os_id,
+            os_name=os_name,
+            os_version=os_version,
+            os_codename=os_codename,
+            arch=platform.machine(),
+            desktop=desktop,
+            raw_desktop=raw_desktop,
+            session_type=session,
+            im_config_active=im_active,
+            im_config_auto=im_auto,
+            packages=pkgs,
+            running_daemons=self._detect_running_daemons(),
+            env_occurrences=self._detect_env_occurrences(),
+            process_env=proc_env,
+            kimpanel_installed=kimpanel_installed,
+            kimpanel_enabled=kimpanel_enabled,
+            fcitx5_autostart_exists=autostart,
+            pam_environment_exists=pam_env,
+            rime_dirs=self._detect_rime_dirs(),
+            installed_apps=self._detect_installed_apps(),
+            home_dir=self.home_dir,
+        )

@@ -1,0 +1,110 @@
+# imedoc
+
+**零依赖的 Linux / Ubuntu 中文（及 CJK）输入法体检诊断、智能一键配置、桌面应用兼容修复与无损回滚工具。**
+
+[English Documentation (README.md)](README.md)
+
+---
+
+## 为什么需要 `imedoc`？
+
+如今 Linux 上的开源中文输入法引擎和词库（`Fcitx5`、`Rime`、雾凇拼音 `rime-ice`、万象拼音 `rime-wanxiang` 等）其实已经非常成熟，但普通用户在 **Ubuntu 22.04 / 24.04 / 26.04** 上依然频频踩坑：
+
+- Ubuntu 默认自带的 `ibus-libpinyin` 词库陈旧、容错与整句体验较差；
+- 搜狗 / 百度 / 讯飞 Linux 版长期停更或与 Wayland 冲突，微信输入法无官方 Linux 客户端；
+- **Ubuntu 默认桌面 GNOME（Mutter）至今原生不支持 Wayland 的 `zwp_input_method_v2` 协议**。照搬网上的零散教程极易导致 IBus / Fcitx5 / 残留 Fcitx4 互相打架、环境变量误写为 `fcitx5`（Qt5/WPS/微信只认 `fcitx`）、漏装 `librime-plugin-lua`，以及 **VS Code、Cursor、Chrome、Obsidian、微信 Linux 版、WPS Office** 打不出中文或候选框不跟随光标。
+
+`imedoc` 用一个**纯 Python 3 标准库、零第三方依赖的命令行工具**，打通“选型 → 装机 → 体检 → 修复 → 无损回滚”的最后一公里。
+
+---
+
+## 快速开始（≤ 3 步）
+
+> 仅需 **Python 3.10+**（Ubuntu 22.04 / 24.04 / 26.04 全系预装，彻底规避 PEP 668 `pip` 报错）。
+
+### 1. 安装
+```bash
+curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
+```
+也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
+```bash
+sudo apt install ./imedoc_0.1.0_all.deb
+# 或免安装直接运行：
+PYTHONPATH=src python3 -m imedoc doctor
+```
+
+### 2. 一键体检（纯只读，不改动任何文件）
+```bash
+imedoc doctor
+```
+
+### 3. 智能装机或安全修复（支持 `--dry-run` 预览与一键无损回滚）
+```bash
+# 预览针对当前桌面（GNOME/KDE）与会话（Wayland/X11）推荐的装机方案
+imedoc setup --dry-run
+
+# 预览即将对用户态应用配置、环境变量、自启做的 Unified Diff 修改
+imedoc fix --dry-run
+
+# 应用修复（自动生成带 SHA-256 校验的备份快照）
+imedoc fix
+
+# 随时一键字节级无损回滚
+imedoc restore latest
+```
+
+---
+
+## 真实体检输出示例（Ubuntu 24.04.5 LTS 实机）
+
+```text
+====================================================================
+  imedoc — Linux 输入法健康体检报告
+====================================================================
+
+[系统环境概览]
+  OS         : Ubuntu 24.04.5 LTS (x86_64)
+  Desktop    : gnome (raw: n/a)
+  Session    : x11
+  Framework  : ibus (im-config: ibus)
+  Daemons    : ibus
+  Apps found : 8 tracked CJK-sensitive desktop entries
+  针对当前环境的推荐方案：fcitx5-rime
+
+[诊断结果]
+  [WARN ] IME001 检测到旧版 Fcitx 4 残留配置包（fcitx-bin）
+          -> 建议: 清理残留配置：`sudo apt purge fcitx-bin`
+  [WARN ] IME003 当前仅安装了 Ubuntu 默认自带的 `ibus-libpinyin`（智能拼音）
+          -> 建议: 运行 `imedoc setup --preset fcitx5-rime` 一键升级到现代开源词库方案。
+  [WARN ] IME013 检测到 6 个已安装应用缺少输入法兼容配置 (auto-fixable)
+          受影响应用：WeChat Linux (wechat.desktop), WPS Office (wps-office-*.desktop)...
+          -> 建议: 运行 `imedoc fix --dry-run` 预览 `~/.local/share/applications/` 下的用户态无损修复方案。
+  [INFO ] IME014 检测到已弃用的 `~/.pam_environment` 文件
+```
+
+---
+
+## 核心特性
+
+- **14 项结构化体检规则（`imedoc doctor [--json]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议提示、Kimpanel 扩展检测、无效 `fcitx5` 环境变量值、Fcitx5 前端包缺失、`librime-plugin-lua` / `librime-plugin-octagram` 漏装、CJK 字体缺失、自启缺失与桌面应用兼容缺口。
+- **桌面与协议感知的装机预设（`imedoc setup`）**：
+  - `gnome-ibus-rime`：**Ubuntu GNOME Wayland 最稳零坑版**（原生 `ibus-rime` + 雾凇拼音，零 Mutter 协议冲突）
+  - `fcitx5-rime`：全功能 `Fcitx5` + 雾凇拼音（KDE / Sway / X11 与进阶用户首选）
+  - `fcitx5-wanxiang`：`Fcitx5` + 万象拼音（自动补齐 `librime-plugin-octagram`）
+  - `fcitx5-pinyin`：零 YAML 省心版（Fcitx5 内置拼音 + 云拼音模块）
+  - `ja-mozc` / `ko-hangul`：同步支持日语与韩语 CJK 预设
+  - 支持 `--mirror` 参数为国内网络指定 GitHub 镜像加速前缀。
+- **安全的用户态应用兼容修复（`imedoc fix`）**：
+  自动扫描并修复 **VS Code、Cursor、Windsurf、Chrome、Chromium、Obsidian、Discord、微信 Linux 版、WPS Office、JetBrains IDE**。
+  - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；
+  - 精准区分 **GNOME Wayland + Fcitx5**（通过 XWayland + 环境变量绕开 Mutter 缺陷）与 **KDE/Sway Wayland 或 IBus**（启用原生 `--enable-wayland-ime --wayland-text-input-version=3`）；
+  - 严格幂等：重复执行 `imedoc fix` 零重复参数。
+- **快照备份与无损回滚（`imedoc restore`）**：每次修改前自动落盘快照及 SHA-256 校验值，`imedoc restore latest` 一键还原。
+
+---
+
+## 开源协议与合规说明
+
+- **`imedoc` 本体采用 [MIT License](LICENSE) 开源。**
+- `imedoc` **绝不打包或夹带**任何 GPL 词库文件、第三方闭源输入法二进制或商业模型权重。
+- 执行 `imedoc setup` 时，所有系统包均通过 Ubuntu/Debian 官方 `apt` 源安装，开源 Rime 词库（如 `iDvel/rime-ice` [GPL-3.0]、`amzxyz/rime_wanxiang` [CC-BY-4.0]）在清晰展示上游出处与许可证后直接从上游官方仓库拉取。

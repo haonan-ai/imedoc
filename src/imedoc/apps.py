@@ -1,0 +1,236 @@
+"""Declarative application compatibility registry for Linux IME fixes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fnmatch import fnmatch
+
+from .desktop import ExecPatchSpec
+from .models import InstalledApp, SystemSnapshot
+
+
+@dataclass(frozen=True)
+class AppRule:
+    app_id: str
+    display_name: str
+    category: str                  # "electron", "chromium", "qt", "jetbrains"
+    desktop_patterns: tuple[str, ...]
+    supports_wayland_ime_flags: bool = False
+
+
+APP_RULES: tuple[AppRule, ...] = (
+    AppRule(
+        app_id="vscode",
+        display_name="Visual Studio Code",
+        category="electron",
+        desktop_patterns=(
+            "com.microsoft.VSCode.desktop",
+            "code.desktop",
+            "code_code.desktop",
+            "codium.desktop",
+        ),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="cursor",
+        display_name="Cursor",
+        category="electron",
+        desktop_patterns=("cursor.desktop", "cursor-*.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="windsurf",
+        display_name="Windsurf",
+        category="electron",
+        desktop_patterns=("windsurf.desktop",),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="chrome",
+        display_name="Google Chrome",
+        category="chromium",
+        desktop_patterns=("google-chrome.desktop", "com.google.Chrome.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="chromium",
+        display_name="Chromium",
+        category="chromium",
+        desktop_patterns=("chromium.desktop", "chromium-browser.desktop", "chromium_chromium.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="obsidian",
+        display_name="Obsidian",
+        category="electron",
+        desktop_patterns=("obsidian.desktop", "md.obsidian.Obsidian.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="discord",
+        display_name="Discord",
+        category="electron",
+        desktop_patterns=("discord.desktop", "com.discordapp.Discord.desktop", "discord_discord.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="wechat",
+        display_name="WeChat Linux",
+        category="qt",
+        desktop_patterns=("wechat.desktop", "com.tencent.WeChat.desktop"),
+        supports_wayland_ime_flags=False,
+    ),
+    AppRule(
+        app_id="wps",
+        display_name="WPS Office",
+        category="qt",
+        desktop_patterns=(
+            "wps-office-wps.desktop",
+            "wps-office-et.desktop",
+            "wps-office-wpp.desktop",
+            "wps-office-pdf.desktop",
+            "wps-office-prometheus.desktop",
+        ),
+        supports_wayland_ime_flags=False,
+    ),
+    AppRule(
+        app_id="jetbrains",
+        display_name="JetBrains IDE",
+        category="jetbrains",
+        desktop_patterns=(
+            "jetbrains-*.desktop",
+            "pycharm*.desktop",
+            "intellij*.desktop",
+            "clion*.desktop",
+            "goland*.desktop",
+            "webstorm*.desktop",
+        ),
+        supports_wayland_ime_flags=False,
+    ),
+)
+
+
+def match_app_rule(desktop_filename: str) -> AppRule | None:
+    # Skip URL handlers (not primary launcher entries)
+    if "urlhandler" in desktop_filename.lower() or "url-handler" in desktop_filename.lower():
+        return None
+    for rule in APP_RULES:
+        for pat in rule.desktop_patterns:
+            if fnmatch(desktop_filename, pat):
+                return rule
+    return None
+
+
+def im_env_token(framework: str) -> str:
+    """Return the toolkit IM module name ('fcitx' never 'fcitx5', or 'ibus')."""
+    if framework == "fcitx5":
+        return "fcitx"
+    if framework == "ibus":
+        return "ibus"
+    return "fcitx"
+
+
+def resolve_app_patch_spec(
+    app: InstalledApp,
+    snapshot: SystemSnapshot,
+    target_framework: str | None = None,
+) -> tuple[ExecPatchSpec | None, str, str]:
+    """Return (ExecPatchSpec | None, reason_en, reason_zh) for an installed app.
+
+    Key engineering truths encoded here:
+    1. Qt / WPS / WeChat apps require explicit XMODIFIERS + QT_IM_MODULE + GTK_IM_MODULE
+       using 'fcitx' (never 'fcitx5') or 'ibus'.
+    2. Electron/Chromium apps on Wayland:
+       - On KDE/Sway/Hyprland (compositors supporting zwp_input_method_v2) OR when using IBus
+         on GNOME Wayland: pass `--ozone-platform-hint=auto --enable-wayland-ime --wayland-text-input-version=3`.
+       - On GNOME Wayland + Fcitx5: GNOME Mutter does NOT implement zwp_input_method_v2, so
+         forcing native Wayland IME breaks Fcitx5; run via XWayland (`--ozone-platform=x11`)
+         with explicit `GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx`.
+    3. JetBrains IDEs on Linux benefit from explicit XMODIFIERS + GTK_IM_MODULE.
+    """
+    fw = target_framework or snapshot.active_framework
+    if fw not in {"fcitx5", "ibus"}:
+        return None, "", ""
+
+    im_tok = im_env_token(fw)
+    session = snapshot.session_type
+    desktop = snapshot.desktop
+
+    if app.category == "qt":
+        spec = ExecPatchSpec(
+            env_vars={
+                "XMODIFIERS": f"@im={im_tok}",
+                "QT_IM_MODULE": im_tok,
+                "GTK_IM_MODULE": im_tok,
+            }
+        )
+        return (
+            spec,
+            f"Qt/bundled-runtime apps like {app.display_name} require explicit QT_IM_MODULE={im_tok} and XMODIFIERS=@im={im_tok}.",
+            f"{app.display_name} 内置 Qt 运行时，需显式注入 QT_IM_MODULE={im_tok} 与 XMODIFIERS=@im={im_tok} 才能稳定唤出输入法。",
+        )
+
+    if app.category == "jetbrains":
+        spec = ExecPatchSpec(
+            env_vars={
+                "XMODIFIERS": f"@im={im_tok}",
+                "GTK_IM_MODULE": im_tok,
+            }
+        )
+        return (
+            spec,
+            f"JetBrains IDEs rely on XMODIFIERS=@im={im_tok} for reliable CJK preedit & candidate tracking.",
+            f"JetBrains 系列 IDE 依赖 XMODIFIERS=@im={im_tok} 确保中文候选框正常唤起与跟随。",
+        )
+
+    if app.category in {"electron", "chromium"}:
+        if session == "wayland":
+            if desktop == "gnome" and fw == "fcitx5":
+                spec = ExecPatchSpec(
+                    env_vars={
+                        "XMODIFIERS": "@im=fcitx",
+                        "GTK_IM_MODULE": "fcitx",
+                        "QT_IM_MODULE": "fcitx",
+                    },
+                    cli_flags=("--ozone-platform=x11",),
+                    remove_flag_prefixes=(
+                        "--ozone-platform",
+                        "--ozone-platform-hint",
+                        "--enable-wayland-ime",
+                        "--wayland-text-input-version",
+                    ),
+                )
+                return (
+                    spec,
+                    "GNOME Mutter lacks Wayland input-method-v2; Fcitx5 works reliably in Electron/Chromium via XWayland + IM env vars.",
+                    "GNOME Mutter 暂不支持 Wayland input-method-v2，Fcitx5 在 Electron/Chromium 下需通过 XWayland 与显式环境变量确保正常输入。",
+                )
+            else:
+                spec = ExecPatchSpec(
+                    env_vars={},
+                    cli_flags=(
+                        "--ozone-platform-hint=auto",
+                        "--enable-wayland-ime",
+                        "--wayland-text-input-version=3",
+                    ),
+                    remove_flag_prefixes=("--ozone-platform",),
+                )
+                return (
+                    spec,
+                    f"Enable native Wayland text-input-v3 IME support for {app.display_name} ({desktop}/{fw}).",
+                    f"为 {app.display_name} 启用原生 Wayland text-input-v3 输入法支持（适配 {desktop}/{fw}）。",
+                )
+        elif session == "x11" and fw == "fcitx5":
+            spec = ExecPatchSpec(
+                env_vars={
+                    "XMODIFIERS": "@im=fcitx",
+                    "GTK_IM_MODULE": "fcitx",
+                }
+            )
+            return (
+                spec,
+                f"Ensure X11 IM environment variables are set for {app.display_name}.",
+                f"为 {app.display_name} 补充 X11 输入法环境变量，防止无法切换中文。",
+            )
+
+    return None, "", ""
