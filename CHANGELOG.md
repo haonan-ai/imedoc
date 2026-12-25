@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.2.2] - 2026-12-25
+
+### Added
+- **Official PyPI publication (`uvx imedoc` / `pipx install imedoc`)**: Published via GitHub Actions OIDC Trusted Publishing with PyPI-ready absolute documentation asset URLs.
+
 ## [0.2.1] - 2026-12-25
 
 ### Fixed & Optimized

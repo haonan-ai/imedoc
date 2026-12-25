@@ -1,5 +1,6 @@
 # imedoc
 
+[![PyPI](https://img.shields.io/pypi/v/imedoc.svg)](https://pypi.org/project/imedoc/)
 [![CI](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haonan-ai/imedoc)](https://github.com/haonan-ai/imedoc/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -32,11 +33,16 @@
 
 ### 1. 安装
 ```bash
+# 方式 A：通过 PyPI / uvx 免安装运行或 pipx 安装
+uvx imedoc doctor
+pipx install imedoc            # 或：uv tool install imedoc
+
+# 方式 B：一行命令零 pip 用户态安装（天然避开 Ubuntu 24.04 PEP 668 限制）
 curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 ```
 也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
 ```bash
-sudo apt install ./imedoc_0.2.1_all.deb
+sudo apt install ./imedoc_0.2.2_all.deb
 # 或免安装直接运行：
 PYTHONPATH=src python3 -m imedoc doctor
 ```

@@ -1,16 +1,17 @@
 # imedoc
 
+[![PyPI](https://img.shields.io/pypi/v/imedoc.svg)](https://pypi.org/project/imedoc/)
 [![CI](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haonan-ai/imedoc)](https://github.com/haonan-ai/imedoc/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
-[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/haonan-ai/imedoc/blob/main/LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](https://pypi.org/project/imedoc/)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](https://pypi.org/project/imedoc/)
 
 **Zero-dependency Linux/Ubuntu CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
 
-[中文文档 (README_ZH.md)](README_ZH.md) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions)
+[中文文档 (README_ZH.md)](https://github.com/haonan-ai/imedoc/blob/main/README_ZH.md) · [PyPI](https://pypi.org/project/imedoc/) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions)
 
-![imedoc terminal workflow demo](assets/demo.svg)
+![imedoc terminal workflow demo](https://raw.githubusercontent.com/haonan-ai/imedoc/main/assets/demo.svg)
 
 ---
 
@@ -32,11 +33,16 @@ Modern open-source Chinese/Japanese/Korean (CJK) input engines on Linux (`Fcitx5
 
 ### 1. Install
 ```bash
+# Option A: Run instantly via uvx or install from PyPI via pipx / uv
+uvx imedoc doctor
+pipx install imedoc            # or: uv tool install imedoc
+
+# Option B: Zero-pip user-local installer (bypasses Ubuntu 24.04+ PEP 668 without pipx)
 curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.2.1_all.deb
+sudo apt install ./imedoc_0.2.2_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -139,6 +145,6 @@ Hit a desktop app, Wayland compositor, or Linux distro that `imedoc` doesn't cov
 
 ## License & Upstream Transparency
 
-- **`imedoc` itself is licensed under the [MIT License](LICENSE).**
+- **`imedoc` itself is licensed under the [MIT License](https://github.com/haonan-ai/imedoc/blob/main/LICENSE).**
 - `imedoc` **never bundles** third-party GPL dictionaries, CC-BY models, or proprietary commercial binaries/weights (such as Sogou or WeChat IME binaries).
 - During `imedoc setup`, system packages are installed via your distribution's official `apt` repositories, and open-source Rime schemas (`iDvel/rime-ice` [GPL-3.0], `amzxyz/rime_wanxiang` [CC-BY-4.0]) are cloned directly from their official upstream repositories with explicit attribution shown beforehand.
