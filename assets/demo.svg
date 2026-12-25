@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="470" viewBox="0 0 880 470" role="img" aria-label="imedoc terminal workflow demo">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Outer frame -->
+  <rect x="16" y="14" width="848" height="440" rx="12" fill="url(#bg)" stroke="#334155" stroke-width="1.5" filter="url(#shadow)"/>
+  <!-- Title bar -->
+  <path d="M 16 26 Q 16 14 28 14 L 852 14 Q 864 14 864 26 L 864 48 L 16 48 Z" fill="#1e293b"/>
+  <circle cx="38" cy="31" r="6" fill="#ef4444"/>
+  <circle cx="58" cy="31" r="6" fill="#f59e0b"/>
+  <circle cx="78" cy="31" r="6" fill="#22c55e"/>
+  <text x="440" y="36" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">ubuntu@workstation — imedoc v0.2.0 (Ubuntu 24.04 LTS)</text>
+
+  <!-- Terminal text -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5">
+    <!-- Command 1 -->
+    <text x="36" y="78" fill="#38bdf8">$</text>
+    <text x="52" y="78" fill="#f8fafc" font-weight="600">imedoc doctor</text>
+
+    <text x="36" y="102" fill="#94a3b8">OS: Ubuntu 24.04.5 LTS (x86_64)  |  Desktop: gnome/wayland  |  Framework: ibus</text>
+    <text x="36" y="124" fill="#f59e0b">[WARN ] IME001  Residual legacy Fcitx 4 config package (fcitx-bin)</text>
+    <text x="36" y="146" fill="#f59e0b">[WARN ] IME003  Stuck on default ibus-libpinyin (outdated dictionary)</text>
+    <text x="36" y="168" fill="#f59e0b">[WARN ] IME013  9 desktop apps lack IME overrides (VS Code, Chrome, WeChat, Feishu, WPS...)</text>
+    <text x="36" y="190" fill="#cbd5e1">Summary: 0 error(s), 3 warning(s) — Recommended: <tspan fill="#34d399" font-weight="600">gnome-ibus-rime</tspan> / <tspan fill="#34d399" font-weight="600">fcitx5-rime</tspan></text>
+
+    <!-- Divider -->
+    <line x1="36" y1="206" x2="844" y2="206" stroke="#1e293b" stroke-width="1"/>
+
+    <!-- Command 2 -->
+    <text x="36" y="232" fill="#38bdf8">$</text>
+    <text x="52" y="232" fill="#f8fafc" font-weight="600">imedoc setup</text>
+    <text x="165" y="232" fill="#64748b"># 1-command install + rime-ice + pre-compile + app fixes</text>
+
+    <text x="36" y="256" fill="#a7f3d0">✓ Cleaned residual fcitx-bin &amp; installed fcitx5 + fcitx5-rime + librime-plugin-lua</text>
+    <text x="36" y="278" fill="#a7f3d0">✓ Cloned upstream iDvel/rime-ice [GPL-3.0], pinned Full Pinyin &amp; ran rime_deployer</text>
+    <text x="36" y="300" fill="#a7f3d0">✓ Configured ActiveByDefault=True &amp; ShareInputState=All (no English bounce on switch!)</text>
+    <text x="36" y="322" fill="#a7f3d0">✓ Patched 9 apps via user-local ~/.local/share/applications/ (SHA-256 backup saved)</text>
+
+    <!-- Divider -->
+    <line x1="36" y1="338" x2="844" y2="338" stroke="#1e293b" stroke-width="1"/>
+
+    <!-- Command 3 -->
+    <text x="36" y="364" fill="#38bdf8">$</text>
+    <text x="52" y="364" fill="#f8fafc" font-weight="600">imedoc doctor</text>
+
+    <text x="36" y="388" fill="#22c55e" font-weight="700">[OK   ] IME000  IME stack looks healthy — 0 error(s), 0 warning(s)</text>
+    <text x="36" y="414" fill="#94a3b8">Need HiDPI font / horizontal bar / Super+Space?  <tspan fill="#e2e8f0">imedoc tune --layout horizontal --hidpi</tspan></text>
+    <text x="36" y="436" fill="#94a3b8">Need to undo anytime?                            <tspan fill="#e2e8f0">imedoc restore latest</tspan></text>
+  </g>
+</svg>

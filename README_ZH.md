@@ -1,8 +1,16 @@
 # imedoc
 
+[![CI](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/haonan-ai/imedoc)](https://github.com/haonan-ai/imedoc/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](pyproject.toml)
+
 **零依赖的 Linux / Ubuntu 中文（及 CJK）输入法体检诊断、智能一键配置、桌面应用兼容修复与无损回滚工具。**
 
-[English Documentation (README.md)](README.md)
+[English Documentation (README.md)](README.md) · [下载 .deb / .pyz](https://github.com/haonan-ai/imedoc/releases) · [社区讨论区](https://github.com/haonan-ai/imedoc/discussions)
+
+![imedoc 终端流程演示](assets/demo.svg)
 
 ---
 
@@ -98,11 +106,21 @@ imedoc restore latest
   - `ja-mozc` / `ko-hangul`：同步支持日语与韩语 CJK 预设
   - 支持 `--mirror` 参数为国内网络指定 GitHub 镜像加速前缀。
 - **安全的用户态应用兼容修复（`imedoc fix`）**：
-  自动扫描并修复 **VS Code、Cursor、Windsurf、Chrome、Chromium、Obsidian、Discord、微信 Linux 版、WPS Office、JetBrains IDE**。
+  自动扫描并修复 **VS Code、Cursor、Windsurf、Chrome、Chromium、Obsidian、Discord、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、WPS Office、JetBrains IDE**。
   - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；
   - 精准区分 **GNOME Wayland + Fcitx5**（通过 XWayland + 环境变量绕开 Mutter 缺陷）与 **KDE/Sway Wayland 或 IBus**（启用原生 `--enable-wayland-ime --wayland-text-input-version=3`）；
   - 严格幂等：重复执行 `imedoc fix` 零重复参数。
+- **外观调优与词库运维（`imedoc tune` / `imedoc update`）**：
+  支持一键调优横/竖排候选框、HiDPI 清晰字体（`PerScreenDPI=True`）、每页候选词数、小鹤/微软/自然码双拼（`--schema`）、万象开源长句语法模型（`--with-grammar`）及防 IDE 冲突快捷键（`--hotkey super+space`），并可随时安全热更新词库。
 - **快照备份与无损回滚（`imedoc restore`）**：每次修改前自动落盘快照及 SHA-256 校验值，`imedoc restore latest` 一键还原。
+
+---
+
+## 反馈与共建
+
+遇到尚未适配的软件、桌面环境或 Linux 发行版？
+- **报障 / 新增应用适配**：运行 `imedoc doctor --json`，直接贴进 [GitHub Issue](https://github.com/haonan-ai/imedoc/issues/new/choose)；
+- **使用交流 / 功能建议**：欢迎到 [GitHub Discussions](https://github.com/haonan-ai/imedoc/discussions) 留言。
 
 ---
 

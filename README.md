@@ -1,8 +1,16 @@
 # imedoc
 
+[![CI](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml/badge.svg)](https://github.com/haonan-ai/imedoc/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/haonan-ai/imedoc)](https://github.com/haonan-ai/imedoc/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](pyproject.toml)
+
 **Zero-dependency Linux/Ubuntu CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
 
-[中文文档 (README_ZH.md)](README_ZH.md)
+[中文文档 (README_ZH.md)](README_ZH.md) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions)
+
+![imedoc terminal workflow demo](assets/demo.svg)
 
 ---
 
@@ -98,9 +106,11 @@ imedoc restore latest
   - `fcitx5-pinyin` — Zero-YAML `Fcitx5` Pinyin + optional CloudPinyin
   - `ja-mozc` / `ko-hangul` — Japanese & Korean CJK presets
 - **Safe User-Local App Compatibility Fixer (`imedoc fix`)**:
-  Automatically scans and patches **VS Code, Cursor, Windsurf, Google Chrome, Chromium, Obsidian, Discord, WeChat Linux, WPS Office, and JetBrains IDEs** via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so `apt upgrade` never wipes your fixes.
+  Automatically scans and patches **VS Code, Cursor, Windsurf, Google Chrome, Chromium, Obsidian, Discord, WeChat Linux, QQ Linux, Feishu (Lark), DingTalk, Typora, Telegram, Zed, WPS Office, and JetBrains IDEs** via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so `apt upgrade` never wipes your fixes.
   - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).
   - Strictly idempotent: running `imedoc fix` twice produces zero duplicate flags.
+- **HiDPI / Layout / Hotkey Tuner & Dictionary Updater (`imedoc tune`, `imedoc update`)**:
+  Tune horizontal/vertical candidate layout, HiDPI scaling (`PerScreenDPI=True`), font size, page size, Double Pinyin schemas (`--schema flypy|mspy|zrm|sogou`), Wanxiang open grammar model (`--with-grammar`), and IDE-safe toggle hotkeys (`--hotkey super+space`), plus safe upstream dictionary updates that preserve your custom phrases.
 - **Atomic Backup & SHA-256 Verified Rollback (`imedoc restore`)**:
   Every fix creates a timestamped snapshot in `~/.local/state/imedoc/backups/` with SHA-256 checksums so `imedoc restore latest` restores modified files byte-for-byte and removes newly created overrides.
 - **Bilingual CLI**: Auto-detects `LANG` or switch explicitly with `--lang en` / `--lang zh`.
@@ -116,6 +126,14 @@ imedoc restore latest
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |
 | One-off bash scripts | No | Hardcoded Fcitx5 | Rarely / mutates `/usr` | No | Yes |
+
+---
+
+## Feedback & Contributing
+
+Hit a desktop app, Wayland compositor, or Linux distro that `imedoc` doesn't cover yet?
+- **Bug / Missing App**: Run `imedoc doctor --json` and paste it into a [GitHub Issue](https://github.com/haonan-ai/imedoc/issues/new/choose).
+- **Questions / Ideas**: Start a thread in [GitHub Discussions](https://github.com/haonan-ai/imedoc/discussions).
 
 ---
 
