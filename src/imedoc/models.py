@@ -57,6 +57,7 @@ class SystemSnapshot:
     fcitx5_profile_ims: tuple[str, ...] = ()
     fcitx5_active_by_default: bool | None = None
     fcitx5_share_input_state: str = ""
+    gnome_input_sources: tuple[tuple[str, str], ...] = ()
     pam_environment_exists: bool = False
     rime_dirs: dict[str, list[str]] = field(default_factory=dict)  # framework -> files/markers
     installed_apps: list[InstalledApp] = field(default_factory=list)
@@ -106,6 +107,7 @@ class SystemSnapshot:
             "kimpanel_installed": self.kimpanel_installed,
             "kimpanel_enabled": self.kimpanel_enabled,
             "fcitx5_autostart_exists": self.fcitx5_autostart_exists,
+            "gnome_input_sources": [list(pair) for pair in self.gnome_input_sources],
             "installed_apps": [
                 {
                     "app_id": a.app_id,

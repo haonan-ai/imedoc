@@ -8,9 +8,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backup import create_backup
-from .fixer import RIME_ICE_DEFAULT_CUSTOM_YAML
 from .models import SetupPreset, SystemSnapshot
 from .presets import PRESETS, recommend_preset
+from .tuner import (
+    WANXIANG_GRAM_FILENAME,
+    WANXIANG_GRAM_LICENSE,
+    WANXIANG_GRAM_URL,
+    build_rime_default_custom,
+    build_rime_grammar_custom,
+    compute_gnome_input_sources,
+    format_gsettings_sources,
+    resolve_rime_schema,
+)
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,8 @@ def build_setup_plan(
     mirror: str | None = None,
     include_optional: bool = False,
     all_schemas: bool = False,
+    schema: str | None = None,
+    with_grammar: bool = False,
 ) -> tuple[SetupPreset, list[SetupStep]]:
     """Build an explicit, auditable list of setup commands without mutating anything."""
     chosen_id = preset_id or recommend_preset(snapshot)[0]
@@ -68,6 +79,8 @@ def build_setup_plan(
     pkgs = list(preset.apt_packages)
     if include_optional:
         pkgs.extend(preset.optional_apt_packages)
+    if with_grammar and "librime-plugin-octagram" not in pkgs:
+        pkgs.append("librime-plugin-octagram")
 
     # Filter out already-installed apt packages to keep the command minimal
     missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
@@ -105,6 +118,7 @@ def build_setup_plan(
 
     # Upstream open-source Rime dictionary/schema cloning (never bundled in imedoc!)
     existing_markers = set(snapshot.rime_dirs.get(preset.framework, []))
+    chosen_schema = resolve_rime_schema(schema)
     for src in preset.upstream_sources:
         dest = rime_user_dir(preset.framework, snapshot.home_dir)
         expected_marker = "rime-wanxiang" if "wanxiang" in src.url else "rime-ice"
@@ -119,27 +133,56 @@ def build_setup_plan(
                     requires_sudo=False,
                 )
             )
-        # Lock Full Pinyin (rime_ice) as default schema so users don't accidentally land on Double Pinyin
+        # Lock chosen schema (default Full Pinyin rime_ice, or Double Pinyin via --schema)
         default_custom = dest / "default.custom.yaml"
         needs_custom = (
             expected_marker == "rime-ice"
             and not all_schemas
-            and not default_custom.is_file()
+            and (schema is not None or not default_custom.is_file())
         )
         if needs_custom:
             steps.append(
                 SetupStep(
                     kind="rime-default-custom",
-                    command=("write", str(default_custom)),
-                    description_en=f"Pin Full Pinyin (`rime_ice`) as clean default schema in {default_custom}",
-                    description_zh=f"写入 {default_custom} 锁定「雾凇拼音」全拼为默认方案（隐藏九键/双拼防误切）",
+                    command=("write", str(default_custom), chosen_schema),
+                    description_en=f"Pin `{chosen_schema}` as clean default schema in {default_custom}",
+                    description_zh=f"写入 {default_custom} 锁定 `{chosen_schema}` 为默认方案（防误切多余方案）",
                     requires_sudo=False,
                 )
             )
+
+        # Optional Wanxiang open grammar model (--with-grammar, CC-BY-4.0)
+        needs_grammar_patch = False
+        if with_grammar:
+            gram_path = dest / WANXIANG_GRAM_FILENAME
+            if not gram_path.is_file():
+                gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=mirror)
+                steps.append(
+                    SetupStep(
+                        kind="download-gram",
+                        command=("curl", "-fL", "--progress-bar", "-o", str(gram_path), gram_url),
+                        description_en=f"Download Wanxiang open grammar model [{WANXIANG_GRAM_LICENSE}] (~366 MB) to {gram_path}",
+                        description_zh=f"下载万象开源语法模型 [{WANXIANG_GRAM_LICENSE}]（约 366 MB）至 {gram_path}",
+                        requires_sudo=False,
+                    )
+                )
+            schema_custom = dest / f"{chosen_schema}.custom.yaml"
+            if not schema_custom.is_file():
+                needs_grammar_patch = True
+                steps.append(
+                    SetupStep(
+                        kind="rime-grammar-custom",
+                        command=("write", str(schema_custom)),
+                        description_en=f"Enable Wanxiang octagram grammar model in {schema_custom}",
+                        description_zh=f"在 {schema_custom} 中启用万象长句语法模型",
+                        requires_sudo=False,
+                    )
+                )
+
         # Pre-compile Rime dictionaries so user doesn't have to click Deploy manually
         build_dir = dest / "build"
         has_compiled = build_dir.is_dir() and any(p.suffix == ".yaml" for p in build_dir.iterdir())
-        if not has_compiled or needs_custom:
+        if not has_compiled or needs_custom or needs_grammar_patch:
             steps.append(
                 SetupStep(
                     kind="rime-deploy",
@@ -149,6 +192,31 @@ def build_setup_plan(
                     requires_sudo=False,
                 )
             )
+
+    # GNOME gsettings input-sources sync (zero-click gnome-ibus-rime + clean stale IBus on fcitx5)
+    if snapshot.desktop == "gnome" and snapshot.gnome_input_sources:
+        desired_sources = compute_gnome_input_sources(snapshot.gnome_input_sources, preset.framework)
+        if desired_sources != snapshot.gnome_input_sources:
+            formatted = format_gsettings_sources(desired_sources)
+            steps.append(
+                SetupStep(
+                    kind="gsettings",
+                    command=("gsettings", "set", "org.gnome.desktop.input-sources", "sources", formatted),
+                    description_en=f"Sync GNOME input sources to {formatted}",
+                    description_zh=f"自动同步 GNOME 系统输入源为 {formatted}",
+                    requires_sudo=False,
+                )
+            )
+            if preset.framework == "ibus":
+                steps.append(
+                    SetupStep(
+                        kind="gsettings",
+                        command=("gsettings", "set", "org.freedesktop.ibus.general", "switcher-delay-time", "-1"),
+                        description_en="Disable IBus switcher popup delay for instant switching",
+                        description_zh="关闭 IBus 切换弹窗延迟，提升切输入法响应速度",
+                        requires_sudo=False,
+                    )
+                )
 
     return preset, steps
 
@@ -212,10 +280,22 @@ def execute_setup_plan(
             create_backup([xinputrc], tag="setup-im-config", home_dir=home)
         elif st.kind == "rime-default-custom":
             target = Path(st.command[1])
+            schema_id = st.command[2] if len(st.command) > 2 else "rime_ice"
             create_backup([target], tag="setup-rime-schema", home_dir=home)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(RIME_ICE_DEFAULT_CUSTOM_YAML, encoding="utf-8")
+            target.write_text(build_rime_default_custom(schema_id), encoding="utf-8")
             continue
+        elif st.kind == "rime-grammar-custom":
+            target = Path(st.command[1])
+            create_backup([target], tag="setup-rime-grammar", home_dir=home)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(build_rime_grammar_custom(), encoding="utf-8")
+            continue
+        elif st.kind == "download-gram":
+            Path(st.command[-2]).parent.mkdir(parents=True, exist_ok=True)
+        elif st.kind == "gsettings":
+            if shutil.which("gsettings") is None:
+                continue
         elif st.kind == "rime-deploy":
             if shutil.which("rime_deployer") is None:
                 continue

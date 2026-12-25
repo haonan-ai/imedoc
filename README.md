@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.1.2_all.deb
+sudo apt install ./imedoc_0.2.0_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -40,14 +40,19 @@ imedoc doctor
 
 ### 3. One-command setup (zero manual clicking, auto-fixes apps, lossless rollback)
 ```bash
-# Installs packages + upstream dict + pre-compiles Rime + writes fcitx5 profile + fixes desktop apps
+# Installs packages + upstream dict + pre-compiles Rime + writes fcitx5/GNOME config + fixes desktop apps
 imedoc setup
 
-# Or run standalone app/env fixer anytime (with --dry-run diff preview)
-imedoc fix --dry-run
-imedoc fix
+# Optional: Double Pinyin + Wanxiang open grammar model (CC-BY-4.0) for stronger long-sentence accuracy
+imedoc setup --schema flypy --with-grammar
 
-# Undo anytime with byte-exact rollback
+# Optional: Tune HiDPI font, horizontal/vertical layout, candidates per page, or Super+Space hotkey
+imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space
+
+# Keep Rime dictionary up to date later (preserves your custom phrases & settings)
+imedoc update
+
+# Undo any fix/tune anytime with byte-exact rollback
 imedoc restore latest
 ```
 
@@ -84,7 +89,7 @@ imedoc restore latest
 
 ## Core Features
 
-- **16 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
+- **18 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
   Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status, invalid `=fcitx5` env tokens, missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, missing `fonts-noto-cjk`, missing autostart, and broken app launchers.
 - **Desktop & Session-Aware Setup Presets (`imedoc setup`)**:
   - `gnome-ibus-rime` — Native GNOME Wayland stability (`ibus-rime` + `rime-ice`, zero Mutter protocol conflicts)

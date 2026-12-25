@@ -286,6 +286,13 @@ class SystemProbe:
                 share_state = v
         return active_by_default, share_state
 
+    def _detect_gnome_input_sources(self) -> tuple[tuple[str, str], ...]:
+        rc, out = self.run_cmd(["gsettings", "get", "org.gnome.desktop.input-sources", "sources"])
+        if rc != 0 or not out.strip():
+            return ()
+        pairs = re.findall(r"\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)", out)
+        return tuple((a, b) for a, b in pairs)
+
     def _detect_rime_dirs(self) -> dict[str, list[str]]:
         rime_paths = {
             "fcitx5": self.home_dir / ".local/share/fcitx5/rime",
@@ -416,6 +423,7 @@ class SystemProbe:
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
+        gnome_input_sources = self._detect_gnome_input_sources() if desktop == "gnome" else ()
         pam_env = (self.home_dir / ".pam_environment").is_file()
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
@@ -441,6 +449,7 @@ class SystemProbe:
             fcitx5_profile_ims=fcitx5_profile_ims,
             fcitx5_active_by_default=fcitx5_active_by_default,
             fcitx5_share_input_state=fcitx5_share_input_state,
+            gnome_input_sources=gnome_input_sources,
             pam_environment_exists=pam_env,
             rime_dirs=self._detect_rime_dirs(),
             installed_apps=self._detect_installed_apps(),

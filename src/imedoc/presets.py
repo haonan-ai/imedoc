@@ -36,14 +36,12 @@ PRESETS: dict[str, SetupPreset] = {
         ),
         upstream_sources=(RIME_ICE_UPSTREAM,),
         post_notes_en=(
-            "Run `im-config -n ibus` and log out / log back in.",
-            "Open Settings -> Keyboard -> Input Sources -> '+' -> Chinese -> Chinese (Rime).",
-            "Switch input source with Super+Space, press F4 in Rime to pick schema (rime_ice / Double Pinyin).",
+            "Log out and log back in — GNOME Input Sources (`ibus`/`rime`) and rime-ice dictionary are already configured!",
+            "Switch between English and Rime with Super+Space (or tap Left Shift inside Rime).",
         ),
         post_notes_zh=(
-            "执行 `im-config -n ibus` 后注销并重新登录。",
-            "打开「设置 -> 键盘 -> 输入源 -> 添加 -> 汉语 -> 汉语（Rime）」。",
-            "使用 Super+Space 切换输入源，在中文状态下按 F4 可选雾凇全拼/各类双拼方案。",
+            "注销并重新登录即可直接打字——GNOME 输入源（`ibus`/`rime`）与雾凇词库均已自动配置并预编译！",
+            "按 Super+Space 切换输入源，或在 Rime 中文状态下轻按左 Shift 快速切中/英文。",
         ),
     ),
     "fcitx5-rime": SetupPreset(

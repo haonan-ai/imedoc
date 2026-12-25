@@ -2,6 +2,24 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- **True zero-click GNOME `gsettings` integration (`IME017`, `IME018`, `setup` & `fix`)**:
+  - `gnome-ibus-rime` now automatically registers `('ibus', 'rime')` in `org.gnome.desktop.input-sources` and disables IBus switcher popup delay (`switcher-delay-time -1`).
+  - Switching to Fcitx5 automatically detects and cleans stale `('ibus', ...)` entries in GNOME input sources while preserving your XKB keyboard layouts.
+- **Candidate UI, HiDPI & Hotkey tuner (`imedoc tune`)**:
+  - Tune Fcitx5 candidate list (`--layout horizontal|vertical`), HiDPI scaling (`--hidpi`), font (`--font "Noto Sans CJK SC 13"`), theme (`--theme`), Rime page size (`--page-size 7`), schema (`--schema`), and toggle hotkey (`--hotkey super+space` to avoid IDE `Ctrl+Space` conflicts), all with `--dry-run`, backup snapshots, and live reload.
+- **Double Pinyin `--schema` & Wanxiang open grammar model `--with-grammar`**:
+  - `imedoc setup --schema full|flypy|mspy|zrm|sogou|abc|jiajia|ziguang` pins your preferred Pinyin/Double Pinyin schema cleanly.
+  - `imedoc setup --with-grammar` installs `librime-plugin-octagram`, downloads the open-source Wanxiang LTS grammar model (`CC-BY-4.0`, supports `--mirror`), applies the official `rime-ice` octagram patch, and pre-compiles automatically.
+- **Lifecycle maintenance commands**: `imedoc update` (safely updates upstream Rime dictionary while protecting user custom files + auto-rebuilds), `imedoc self-update`, and `imedoc uninstall`.
+- **Expanded desktop app registry**: Added QQ Linux, Feishu (Lark), DingTalk, Typora, Telegram Desktop, and Zed Editor alongside VS Code, Cursor, Windsurf, Chrome, Chromium, Obsidian, Discord, WeChat Linux, WPS Office, and JetBrains IDEs.
+- **Automated release workflow**: Added `.github/workflows/release.yml` to build and upload `.deb`, `.pyz`, and `SHA256SUMS.txt` automatically on version tags.
+
+### Changed
+- **Refined `IME005` (Kimpanel)**: Only warns on GNOME **Wayland** sessions (no false alarm on GNOME X11 where Fcitx5 ClassicUI already works natively).
+
 ## [0.1.2] - 2026-12-25
 
 ### Added

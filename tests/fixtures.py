@@ -60,6 +60,7 @@ def make_ubuntu_probe(
     im_config_active: str = "ibus",
     im_config_auto: str = "ibus",
     kimpanel_enabled: bool | None = None,
+    gnome_input_sources: str | None = None,
     apps: dict[str, str] | None = None,
     env_files: dict[str, str] | None = None,
     extra_env: dict[str, str] | None = None,
@@ -106,6 +107,10 @@ def make_ubuntu_probe(
             if kimpanel_enabled is None:
                 return 127, ""
             return 0, "kimpanel@kde.org\n" if kimpanel_enabled else ""
+        if cmd[0] == "gsettings" and len(cmd) >= 4 and cmd[1] == "get":
+            if gnome_input_sources is None:
+                return 127, ""
+            return 0, gnome_input_sources
         return 127, ""
 
     env = {

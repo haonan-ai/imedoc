@@ -121,8 +121,13 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
-    # IME005: GNOME + Fcitx5 missing Kimpanel extension
-    if snapshot.desktop == "gnome" and fw == "fcitx5" and (not snapshot.kimpanel_installed or snapshot.kimpanel_enabled is False):
+    # IME005: GNOME Wayland + Fcitx5 missing Kimpanel extension (not required on GNOME X11!)
+    if (
+        snapshot.desktop == "gnome"
+        and snapshot.session_type == "wayland"
+        and fw == "fcitx5"
+        and (not snapshot.kimpanel_installed or snapshot.kimpanel_enabled is False)
+    ):
         status_en = "installed but disabled" if snapshot.kimpanel_installed else "not installed"
         status_zh = "已安装但未启用" if snapshot.kimpanel_installed else "未安装"
         findings.append(
@@ -413,6 +418,48 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 suggestion_zh="运行 `imedoc fix` 自动开启 `ActiveByDefault=True` 与 `ShareInputState=All`（之后留在中州韵内轻按左 Shift 即可像 Windows 一样丝滑切中/英文）。",
                 auto_fixable=True,
                 fix_category="behavior",
+            )
+        )
+
+    # IME017: GNOME input-sources still carries stale IBus sources while using Fcitx5
+    stale_ibus_sources = [sid for stype, sid in snapshot.gnome_input_sources if stype == "ibus"]
+    if snapshot.desktop == "gnome" and fw == "fcitx5" and stale_ibus_sources:
+        joined = ", ".join(stale_ibus_sources)
+        findings.append(
+            Finding(
+                code="IME017",
+                severity="WARN",
+                title_en=f"GNOME input sources still retain stale IBus engine(s): {joined}",
+                title_zh=f"GNOME 系统输入源仍残留旧的 IBus 引擎（{joined}）",
+                detail_en="Leaving IBus engines in `org.gnome.desktop.input-sources` while running Fcitx5 can show duplicate top-bar icons or hijack Super+Space.",
+                detail_zh="切到 Fcitx5 后若 GNOME 设置中仍残留 IBus 输入源，容易导致顶栏双图标或与 Super+Space 快捷键冲突。",
+                suggestion_en="Run `imedoc fix` to cleanly remove stale IBus entries from GNOME input-sources (keeping your XKB keyboard layouts).",
+                suggestion_zh="运行 `imedoc fix` 自动从 GNOME 输入源中清理残留 IBus 项（保留原有英文键盘布局）。",
+                auto_fixable=True,
+                fix_category="gnome-sources",
+            )
+        )
+
+    # IME018: GNOME + IBus + ibus-rime installed, but ('ibus', 'rime') not enabled in GNOME input sources
+    if (
+        snapshot.desktop == "gnome"
+        and fw == "ibus"
+        and snapshot.is_installed("ibus-rime")
+        and snapshot.gnome_input_sources
+        and ("ibus", "rime") not in snapshot.gnome_input_sources
+    ):
+        findings.append(
+            Finding(
+                code="IME018",
+                severity="WARN",
+                title_en="`ibus-rime` is installed, but not enabled in GNOME Input Sources",
+                title_zh="已安装 `ibus-rime`，但尚未在 GNOME 输入源中启用",
+                detail_en="GNOME will not let you switch to Rime until `('ibus', 'rime')` is added to `org.gnome.desktop.input-sources`.",
+                detail_zh="未将 `('ibus', 'rime')` 加入 GNOME 输入源之前，按 Super+Space 无法切到 Rime。",
+                suggestion_en="Run `imedoc fix` to automatically add `('ibus', 'rime')` via `gsettings`.",
+                suggestion_zh="运行 `imedoc fix` 通过 `gsettings` 自动启用 Rime，免去手动点设置菜单。",
+                auto_fixable=True,
+                fix_category="gnome-sources",
             )
         )
 

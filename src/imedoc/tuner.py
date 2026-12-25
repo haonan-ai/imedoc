@@ -1,0 +1,392 @@
+"""Tuner, GNOME gsettings helper, Rime schema/grammar builders, and updater."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+from .backup import create_backup
+from .models import FileFixAction, SystemSnapshot
+
+WANXIANG_GRAM_FILENAME = "wanxiang-lts-zh-hans.gram"
+WANXIANG_GRAM_URL = (
+    "https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram"
+)
+WANXIANG_GRAM_LICENSE = "CC-BY-4.0"
+
+RIME_SCHEMA_ALIASES: dict[str, str] = {
+    "full": "rime_ice",
+    "rime_ice": "rime_ice",
+    "zrm": "double_pinyin",
+    "double_pinyin": "double_pinyin",
+    "flypy": "double_pinyin_flypy",
+    "double_pinyin_flypy": "double_pinyin_flypy",
+    "mspy": "double_pinyin_mspy",
+    "double_pinyin_mspy": "double_pinyin_mspy",
+    "sogou": "double_pinyin_sogou",
+    "double_pinyin_sogou": "double_pinyin_sogou",
+    "abc": "double_pinyin_abc",
+    "double_pinyin_abc": "double_pinyin_abc",
+    "jiajia": "double_pinyin_jiajia",
+    "double_pinyin_jiajia": "double_pinyin_jiajia",
+    "ziguang": "double_pinyin_ziguang",
+    "double_pinyin_ziguang": "double_pinyin_ziguang",
+}
+
+HOTKEY_MAP: dict[str, str] = {
+    "ctrl+space": "Control+space",
+    "super+space": "Super+space",
+    "alt+space": "Alt+space",
+}
+
+
+def resolve_rime_schema(name: str | None) -> str:
+    if not name:
+        return "rime_ice"
+    key = name.strip().lower()
+    if key not in RIME_SCHEMA_ALIASES:
+        valid = ", ".join(sorted(RIME_SCHEMA_ALIASES))
+        raise ValueError(f"Unknown Rime schema '{name}'. Valid choices: {valid}")
+    return RIME_SCHEMA_ALIASES[key]
+
+
+def build_rime_default_custom(schema_id: str = "rime_ice", page_size: int | None = None) -> str:
+    lines = [
+        f"# Managed by imedoc — pins `{schema_id}` as your clean default Rime schema.",
+        "# Delete or edit this file and re-deploy Rime to customize schemas.",
+        "patch:",
+        "  schema_list:",
+        f"    - schema: {schema_id}",
+    ]
+    if page_size is not None:
+        lines.append(f"  menu/page_size: {page_size}")
+    return "\n".join(lines) + "\n"
+
+
+def build_rime_grammar_custom() -> str:
+    """Official iDvel/rime-ice octagram grammar patch for wanxiang-lts-zh-hans.gram."""
+    return (
+        "# Managed by imedoc — enables Wanxiang open grammar model (CC-BY-4.0)\n"
+        "# Upstream: https://github.com/amzxyz/rime-wanxiang-data\n"
+        "patch:\n"
+        "  grammar:\n"
+        "    language: wanxiang-lts-zh-hans\n"
+        "    collocation_max_length: 6\n"
+        "    collocation_min_length: 2\n"
+        "    collocation_penalty: -14\n"
+        "    non_collocation_penalty: -6\n"
+        "    weak_collocation_penalty: -100\n"
+        "    rear_penalty: -18\n"
+        "  translator/contextual_suggestions: false\n"
+        "  translator/max_homophones: 8\n"
+    )
+
+
+def _patch_ini_section(existing: str | None, section: str, updates: dict[str, str]) -> str:
+    """Losslessly update key=value entries inside `[section]` while preserving all other lines."""
+    if not updates:
+        return existing or ""
+    if not existing or not existing.strip():
+        lines = [f"[{section}]"]
+        for k, v in updates.items():
+            lines.append(f"{k}={v}")
+        return "\n".join(lines) + "\n"
+
+    lines = existing.splitlines()
+    out: list[str] = []
+    in_sec = False
+    found_sec = False
+    seen: set[str] = set()
+
+    def _flush() -> None:
+        for k, v in updates.items():
+            if k not in seen:
+                out.append(f"{k}={v}")
+                seen.add(k)
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_sec:
+                _flush()
+            in_sec = stripped == f"[{section}]"
+            if in_sec:
+                found_sec = True
+            out.append(line)
+            continue
+
+        if in_sec and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in updates:
+                if k not in seen:
+                    out.append(f"{k}={updates[k]}")
+                    seen.add(k)
+                continue
+        out.append(line)
+
+    if in_sec:
+        _flush()
+    elif not found_sec:
+        if out and out[-1].strip():
+            out.append("")
+        out.append(f"[{section}]")
+        _flush()
+
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def patch_classicui_conf(
+    existing: str | None,
+    *,
+    layout: str | None = None,
+    font: str | None = None,
+    per_screen_dpi: bool | None = True,
+    theme: str | None = None,
+) -> str:
+    """Losslessly update flat key=value entries in ~/.config/fcitx5/conf/classicui.conf."""
+    updates: dict[str, str] = {}
+    if layout == "horizontal":
+        updates["Vertical Candidate List"] = "False"
+    elif layout == "vertical":
+        updates["Vertical Candidate List"] = "True"
+    if per_screen_dpi is not None:
+        updates["PerScreenDPI"] = "True" if per_screen_dpi else "False"
+    if font:
+        updates["Font"] = f'"{font}"'
+    if theme:
+        updates["Theme"] = theme
+
+    if not updates:
+        return existing or ""
+    if not existing or not existing.strip():
+        return "\n".join(f"{k}={v}" for k, v in updates.items()) + "\n"
+
+    lines = existing.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in updates:
+                if k not in seen:
+                    out.append(f"{k}={updates[k]}")
+                    seen.add(k)
+                continue
+        out.append(line)
+
+    for k, v in updates.items():
+        if k not in seen:
+            out.append(f"{k}={v}")
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def patch_fcitx5_trigger_hotkey(existing: str | None, hotkey: str) -> str:
+    key_norm = hotkey.strip().lower()
+    if key_norm not in HOTKEY_MAP:
+        raise ValueError(f"Unsupported hotkey '{hotkey}'. Choose from: {', '.join(sorted(HOTKEY_MAP))}")
+    return _patch_ini_section(existing, "Hotkey/TriggerKeys", {"0": HOTKEY_MAP[key_norm]})
+
+
+def compute_gnome_input_sources(
+    current: tuple[tuple[str, str], ...],
+    framework: str,
+) -> tuple[tuple[str, str], ...]:
+    """Compute clean org.gnome.desktop.input-sources list for the chosen framework."""
+    xkb_entries = [pair for pair in current if pair[0] == "xkb"]
+    if not xkb_entries:
+        xkb_entries = [("xkb", "us")]
+
+    if framework == "fcitx5":
+        return tuple(xkb_entries)
+
+    if framework == "ibus":
+        # Keep non-libpinyin ibus engines + ensure ('ibus', 'rime') is present
+        other_ibus = [pair for pair in current if pair[0] == "ibus" and pair[1] not in {"libpinyin", "rime"}]
+        return tuple(xkb_entries + [("ibus", "rime")] + other_ibus)
+
+    return current
+
+
+def format_gsettings_sources(pairs: tuple[tuple[str, str], ...]) -> str:
+    items = ", ".join(f"('{a}', '{b}')" for a, b in pairs)
+    return f"[{items}]"
+
+
+def apply_gnome_input_sources(
+    snapshot: SystemSnapshot,
+    framework: str,
+    dry_run: bool = False,
+) -> tuple[bool, str]:
+    """Update GNOME org.gnome.desktop.input-sources via gsettings if needed."""
+    if snapshot.desktop != "gnome":
+        return False, ""
+    desired = compute_gnome_input_sources(snapshot.gnome_input_sources, framework)
+    if desired == snapshot.gnome_input_sources:
+        return False, ""
+
+    formatted = format_gsettings_sources(desired)
+    cmd_str = f"gsettings set org.gnome.desktop.input-sources sources \"{formatted}\""
+    if dry_run:
+        return True, cmd_str
+
+    if shutil.which("gsettings") is None:
+        return False, ""
+
+    proc = subprocess.run(
+        ["gsettings", "set", "org.gnome.desktop.input-sources", "sources", formatted],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return False, ""
+
+    if framework == "ibus":
+        subprocess.run(
+            ["gsettings", "set", "org.freedesktop.ibus.general", "switcher-delay-time", "-1"],
+            capture_output=True,
+            check=False,
+        )
+    return True, cmd_str
+
+
+def plan_tune_actions(
+    snapshot: SystemSnapshot,
+    *,
+    layout: str | None = None,
+    font: str | None = None,
+    per_screen_dpi: bool | None = None,
+    theme: str | None = None,
+    hotkey: str | None = None,
+    page_size: int | None = None,
+    schema: str | None = None,
+) -> list[FileFixAction]:
+    """Build reversible FileFixActions for `imedoc tune`."""
+    home = snapshot.home_dir
+    fw = snapshot.active_framework
+    actions: list[FileFixAction] = []
+
+    if fw == "fcitx5" and any(v is not None for v in (layout, font, per_screen_dpi, theme)):
+        ui_file = home / ".config/fcitx5/conf/classicui.conf"
+        orig = ui_file.read_text(encoding="utf-8", errors="replace") if ui_file.is_file() else None
+        desired = patch_classicui_conf(
+            orig,
+            layout=layout,
+            font=font,
+            per_screen_dpi=per_screen_dpi,
+            theme=theme,
+        )
+        if orig != desired:
+            actions.append(
+                FileFixAction(
+                    action_id="tune:classicui",
+                    category="behavior",
+                    target_path=ui_file,
+                    description_en="Tune Fcitx5 candidate UI layout, font, HiDPI scaling, or theme",
+                    description_zh="调优 Fcitx5 候选框横/竖排、字体、HiDPI 缩放或皮肤主题",
+                    original_content=orig,
+                    new_content=desired,
+                )
+            )
+
+    if fw == "fcitx5" and hotkey:
+        cfg_file = home / ".config/fcitx5/config"
+        orig = cfg_file.read_text(encoding="utf-8", errors="replace") if cfg_file.is_file() else None
+        desired = patch_fcitx5_trigger_hotkey(orig, hotkey)
+        if orig != desired:
+            actions.append(
+                FileFixAction(
+                    action_id="tune:hotkey",
+                    category="behavior",
+                    target_path=cfg_file,
+                    description_en=f"Set Fcitx5 toggle hotkey to `{hotkey}` (avoids IDE Ctrl+Space conflict)",
+                    description_zh=f"将 Fcitx5 切换快捷键设置为 `{hotkey}`（避免与 IDE 代码补全冲突）",
+                    original_content=orig,
+                    new_content=desired,
+                )
+            )
+
+    if page_size is not None or schema is not None:
+        rime_dir = (
+            home / ".config/ibus/rime"
+            if fw == "ibus"
+            else home / ".local/share/fcitx5/rime"
+        )
+        if rime_dir.is_dir():
+            custom_file = rime_dir / "default.custom.yaml"
+            orig = custom_file.read_text(encoding="utf-8", errors="replace") if custom_file.is_file() else None
+            schema_id = resolve_rime_schema(schema)
+            desired = build_rime_default_custom(schema_id=schema_id, page_size=page_size)
+            if orig != desired:
+                actions.append(
+                    FileFixAction(
+                        action_id="tune:rime-default-custom",
+                        category="rime",
+                        target_path=custom_file,
+                        description_en=f"Update Rime schema (`{schema_id}`) / page size ({page_size or 'default'}) in {custom_file}",
+                        description_zh=f"更新 Rime 方案（`{schema_id}`）与候选词数量（{page_size or '默认'}）",
+                        original_content=orig,
+                        new_content=desired,
+                    )
+                )
+
+    return [a for a in actions if not a.is_noop]
+
+
+def update_rime_dictionary(
+    rime_dir: Path,
+    *,
+    home_dir: Path | None = None,
+    dry_run: bool = False,
+) -> list[str]:
+    """Safely update a git-managed Rime dictionary while preserving user customizations."""
+    if not (rime_dir / ".git").is_dir():
+        raise FileNotFoundError(f"Not a git-managed Rime directory: {rime_dir}")
+
+    log: list[str] = []
+    # Protect user custom files via backup snapshot before pulling
+    protected = [
+        p
+        for p in rime_dir.iterdir()
+        if p.is_file() and (p.name.endswith(".custom.yaml") or p.name in {"custom_phrase.txt", "user.yaml"})
+    ]
+    if dry_run:
+        log.append(f"[DRY RUN] Would snapshot {len(protected)} user file(s) in {rime_dir}")
+        log.append(f"[DRY RUN] Would run: git -C {rime_dir} pull --ff-only")
+        log.append(f"[DRY RUN] Would run: rime_deployer --build {rime_dir} /usr/share/rime-data {rime_dir / 'build'}")
+        return log
+
+    if protected:
+        bid, _ = create_backup(protected, tag="update-rime", home_dir=home_dir)
+        log.append(f"Protected {len(protected)} user file(s) in backup snapshot {bid}")
+
+    pull = subprocess.run(
+        ["git", "-C", str(rime_dir), "pull", "--ff-only"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if pull.returncode != 0:
+        raise RuntimeError(f"git pull failed: {pull.stderr.strip() or pull.stdout.strip()}")
+    log.append(pull.stdout.strip() or "Already up to date.")
+
+    if shutil.which("rime_deployer"):
+        build_dir = rime_dir / "build"
+        build_dir.mkdir(parents=True, exist_ok=True)
+        dep = subprocess.run(
+            ["rime_deployer", "--build", str(rime_dir), "/usr/share/rime-data", str(build_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if dep.returncode != 0:
+            raise RuntimeError(f"rime_deployer failed: {dep.stderr.strip()}")
+        log.append("Re-compiled Rime schemas and dictionary.")
+
+    if shutil.which("fcitx5-remote"):
+        subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+        log.append("Reloaded Fcitx5.")
+
+    return log

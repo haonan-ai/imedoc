@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,7 +16,14 @@ from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
 from .presets import PRESETS, recommend_preset
 from .probe import SystemProbe
-from .setup_flow import build_setup_plan, execute_setup_plan, render_setup_plan
+from .setup_flow import build_setup_plan, execute_setup_plan, render_setup_plan, rime_user_dir
+from .tuner import (
+    HOTKEY_MAP,
+    RIME_SCHEMA_ALIASES,
+    apply_gnome_input_sources,
+    plan_tune_actions,
+    update_rime_dictionary,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -94,10 +103,46 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional GitHub mirror prefix for upstream Rime dicts (e.g. https://ghfast.top).",
     )
     p_set.add_argument("--optional", action="store_true", help="Include optional theme packages.")
-    p_set.add_argument("--all-schemas", action="store_true", help="Keep all rime-ice schemas (T9 & Double Pinyin) instead of pinning Full Pinyin.")
+    p_set.add_argument(
+        "--schema",
+        choices=tuple(sorted(RIME_SCHEMA_ALIASES.keys())),
+        default=None,
+        help="Pin a specific Rime schema: full (rime_ice), flypy, mspy, zrm, sogou, abc, jiajia, ziguang.",
+    )
+    p_set.add_argument(
+        "--with-grammar",
+        action="store_true",
+        help="Download & enable Wanxiang open grammar model (CC-BY-4.0, ~366 MB) for stronger long-sentence accuracy.",
+    )
+    p_set.add_argument("--all-schemas", action="store_true", help="Keep all rime-ice schemas (T9 & Double Pinyin) instead of pinning one schema.")
     p_set.add_argument("--dry-run", action="store_true", help="Show full install plan without running commands.")
     p_set.add_argument("--no-fix", action="store_true", help="Skip automatic user-local profile/env/app fixes after setup.")
     p_set.add_argument("-y", "--yes", action="store_true", help="Execute without interactive confirmation prompt.")
+
+    # tune
+    p_tune = sub.add_parser("tune", help="Tune candidate layout, HiDPI/font, page size, Rime schema, or toggle hotkey.")
+    p_tune.add_argument("--layout", choices=("horizontal", "vertical"), default=None, help="Candidate list direction.")
+    p_tune.add_argument("--font", default=None, help='Candidate UI font, e.g. "Noto Sans CJK SC 13".')
+    p_tune.add_argument("--hidpi", dest="hidpi", action="store_true", default=None, help="Enable PerScreenDPI=True for 2K/4K displays.")
+    p_tune.add_argument("--no-hidpi", dest="hidpi", action="store_false", help="Set PerScreenDPI=False.")
+    p_tune.add_argument("--theme", default=None, help="Fcitx5 ClassicUI theme name (e.g. default-dark).")
+    p_tune.add_argument("--hotkey", choices=tuple(sorted(HOTKEY_MAP.keys())), default=None, help="Set Fcitx5 toggle hotkey (avoids IDE Ctrl+Space conflict).")
+    p_tune.add_argument("--page-size", type=int, choices=range(3, 11), metavar="3..10", default=None, help="Rime candidates per page (e.g. 7 or 9).")
+    p_tune.add_argument("--schema", choices=tuple(sorted(RIME_SCHEMA_ALIASES.keys())), default=None, help="Switch pinned Rime schema (full/flypy/mspy/zrm/sogou/...).")
+    p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
+
+    # update
+    p_upd = sub.add_parser("update", help="Safely update upstream Rime dictionary while preserving user customizations.")
+    p_upd.add_argument("--dry-run", action="store_true", help="Preview update steps without modifying files.")
+
+    # self-update
+    p_self = sub.add_parser("self-update", help="Update user-local imedoc installation from GitHub main.")
+    p_self.add_argument("--dry-run", action="store_true", help="Show update command without running it.")
+
+    # uninstall
+    p_un = sub.add_parser("uninstall", help="Uninstall user-local imedoc binaries (~/.local/bin/imedoc & ~/.local/share/imedoc).")
+    p_un.add_argument("--keep-backups", action="store_true", help="Keep backup snapshots under ~/.local/state/imedoc.")
+    p_un.add_argument("-y", "--yes", action="store_true", help="Skip confirmation prompt.")
 
     # presets
     p_pre = sub.add_parser("presets", help="List available CJK IME setup presets.")
@@ -130,19 +175,32 @@ def cmd_fix(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         include_behavior=not args.no_behavior,
         include_apps=not args.no_apps,
     )
-    if not actions:
+    target_fw = args.framework or snap.active_framework
+    gnome_changed, gnome_cmd = apply_gnome_input_sources(snap, target_fw, dry_run=True)
+
+    if not actions and not gnome_changed:
         print(t("no_fixes_needed", lang))
         return 0
 
-    print(format_diff_preview(actions, lang=lang))
+    if actions:
+        print(format_diff_preview(actions, lang=lang))
+    if gnome_changed:
+        label = "GNOME 输入源同步" if lang == "zh" else "GNOME Input Sources Sync"
+        print(f"\n### [gnome:input-sources] {label}\n    $ {gnome_cmd}")
+
     if args.dry_run:
         print("\n" + t("dry_run_notice", lang))
         return 0
 
-    backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir)
-    print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
-    print(t("fixes_applied", lang, count=len(written)))
-    print(t("restore_hint", lang, backup_id=backup_id))
+    if actions:
+        backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir)
+        print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
+        print(t("fixes_applied", lang, count=len(written)))
+        print(t("restore_hint", lang, backup_id=backup_id))
+    if gnome_changed:
+        apply_gnome_input_sources(snap, target_fw, dry_run=False)
+        msg = f"已同步 GNOME 输入源：{gnome_cmd}" if lang == "zh" else f"Synced GNOME input sources: {gnome_cmd}"
+        print(msg)
     return 0
 
 
@@ -179,6 +237,8 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         mirror=args.mirror,
         include_optional=args.optional,
         all_schemas=args.all_schemas,
+        schema=args.schema,
+        with_grammar=args.with_grammar,
     )
     print(render_setup_plan(preset, steps, lang=lang))
     if args.dry_run:
@@ -272,6 +332,119 @@ def cmd_apps(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     return 0
 
 
+def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    if all(
+        v is None
+        for v in (args.layout, args.font, args.hidpi, args.theme, args.hotkey, args.page_size, args.schema)
+    ):
+        hint = (
+            "未指定调优参数。示例：imedoc tune --layout horizontal --hidpi --font \"Noto Sans CJK SC 13\" --page-size 7 --hotkey super+space"
+            if lang == "zh"
+            else 'No tune flags specified. Example: imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space'
+        )
+        print(hint)
+        return 0
+
+    actions = plan_tune_actions(
+        snap,
+        layout=args.layout,
+        font=args.font,
+        per_screen_dpi=args.hidpi,
+        theme=args.theme,
+        hotkey=args.hotkey,
+        page_size=args.page_size,
+        schema=args.schema,
+    )
+    if not actions:
+        print(t("no_fixes_needed", lang))
+        return 0
+
+    print(format_diff_preview(actions, lang=lang))
+    if args.dry_run:
+        print("\n" + t("dry_run_notice", lang))
+        return 0
+
+    backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir)
+    print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
+    print(t("fixes_applied", lang, count=len(written)))
+    print(t("restore_hint", lang, backup_id=backup_id))
+
+    # Re-compile Rime if default.custom.yaml changed
+    if any(a.category == "rime" for a in actions) and shutil.which("rime_deployer"):
+        rdir = rime_user_dir(snap.active_framework, snap.home_dir)
+        build_dir = rdir / "build"
+        build_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(build_dir)],
+            check=False,
+        )
+        if shutil.which("fcitx5-remote"):
+            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+    return 0
+
+
+def cmd_update(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    fw = snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5"
+    rdir = rime_user_dir(fw, snap.home_dir)
+    if not (rdir / ".git").is_dir():
+        msg = (
+            f"未找到可更新的 Git 管理 Rime 词库目录：{rdir}（请先运行 `imedoc setup`）。"
+            if lang == "zh"
+            else f"No git-managed Rime dictionary directory found at {rdir} (run `imedoc setup` first)."
+        )
+        print(msg, file=sys.stderr)
+        return 1
+    try:
+        logs = update_rime_dictionary(rdir, home_dir=snap.home_dir, dry_run=args.dry_run)
+    except (FileNotFoundError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    for line in logs:
+        print(line)
+    return 0
+
+
+def cmd_self_update(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    cmd = "curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash"
+    if args.dry_run:
+        print(f"[DRY RUN] Would run:\n  {cmd}")
+        return 0
+    proc = subprocess.run(["bash", "-c", cmd], check=False)
+    return proc.returncode
+
+
+def cmd_uninstall(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    home = probe.home_dir
+    targets = [home / ".local/bin/imedoc", home / ".local/share/imedoc"]
+    if not args.keep_backups:
+        targets.append(home / ".local/state/imedoc")
+    existing = [p for p in targets if p.exists()]
+    if not existing:
+        print("未检测到用户态安装的 imedoc。" if lang == "zh" else "No user-local imedoc installation found.")
+        return 0
+    print("将移除以下路径：" if lang == "zh" else "Will remove:")
+    for p in existing:
+        print(f"  - {p}")
+    if not args.yes:
+        prompt = "确认卸载？[y/N] " if lang == "zh" else "Proceed with uninstall? [y/N] "
+        try:
+            ans = input(prompt).strip().lower()
+        except EOFError:
+            ans = "n"
+        if ans not in {"y", "yes"}:
+            print("已取消。" if lang == "zh" else "Aborted.")
+            return 0
+    for p in existing:
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+    print("已卸载 imedoc。" if lang == "zh" else "imedoc uninstalled.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -287,6 +460,10 @@ def main(argv: list[str] | None = None) -> int:
         "fix": cmd_fix,
         "restore": cmd_restore,
         "setup": cmd_setup,
+        "tune": cmd_tune,
+        "update": cmd_update,
+        "self-update": cmd_self_update,
+        "uninstall": cmd_uninstall,
         "presets": cmd_presets,
         "apps": cmd_apps,
     }
