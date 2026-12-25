@@ -1,12 +1,11 @@
 """Lossless .desktop Exec= parser and idempotent patcher.
 
-Preserves original sections, comments, StartupWMClass, and field codes (%F/%U/%f/%u).
+Preserves original sections, comments, StartupWMClass, Flatpak sandboxes, and field codes (%F/%U/%f/%u).
 """
 
 from __future__ import annotations
 
 import re
-import shlex
 from dataclasses import dataclass
 
 FIELD_CODES = {"%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m", "@@u", "@@"}
@@ -29,12 +28,73 @@ def extract_exec_lines(desktop_content: str) -> tuple[str, ...]:
     return tuple(lines)
 
 
+def _split_desktop_exec(exec_value: str) -> list[str]:
+    """Tokenize a Desktop Entry Exec= string honoring single/double quotes and `\\\"`, `\\$`, `\\``, `\\\\`."""
+    tokens: list[str] = []
+    buf: list[str] = []
+    in_token = False
+    quote: str | None = None
+    i = 0
+    n = len(exec_value)
+    while i < n:
+        ch = exec_value[i]
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            else:
+                buf.append(ch)
+            i += 1
+            continue
+        if quote == '"':
+            if ch == '"':
+                quote = None
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < n and exec_value[i + 1] in {'"', "\\", "$", "`"}:
+                buf.append(exec_value[i + 1])
+                i += 2
+                continue
+            buf.append(ch)
+            i += 1
+            continue
+
+        if ch in {" ", "\t"}:
+            if in_token:
+                tokens.append("".join(buf))
+                buf = []
+                in_token = False
+            i += 1
+            continue
+        if ch in {'"', "'"}:
+            in_token = True
+            quote = ch
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            in_token = True
+            buf.append(exec_value[i + 1])
+            i += 2
+            continue
+        in_token = True
+        buf.append(ch)
+        i += 1
+
+    if in_token:
+        tokens.append("".join(buf))
+    return tokens
+
+
 def _format_token(tok: str) -> str:
     if not tok:
         return '""'
-    if any(ch in tok for ch in (' ', '\t', '"', "'", '$', '`', '\\', ';', '&', '|', '(', ')')):
-        # Use double quotes in .desktop Exec lines when quoting is required
-        escaped = tok.replace("\\", "\\\\").replace('"', '\\"')
+    if any(ch in tok for ch in (" ", "\t", '"', "'", "$", "`", "\\", ";", "&", "|", "(", ")")):
+        # FreeDesktop Desktop Entry Spec 1.5: escape \, ", $, and ` inside double quotes
+        escaped = (
+            tok.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("$", "\\$")
+            .replace("`", "\\`")
+        )
         return f'"{escaped}"'
     return tok
 
@@ -45,13 +105,13 @@ def _flag_key(flag: str) -> str:
     return flag
 
 
+def _is_flatpak_exe(executable: str) -> bool:
+    return executable in {"flatpak", "/usr/bin/flatpak"}
+
+
 def patch_exec_value(exec_value: str, spec: ExecPatchSpec) -> str:
     """Idempotently inject env vars and/or CLI flags into a .desktop Exec= value."""
-    try:
-        tokens = shlex.split(exec_value)
-    except ValueError:
-        tokens = exec_value.split()
-
+    tokens = _split_desktop_exec(exec_value)
     if not tokens:
         return exec_value
 
@@ -85,6 +145,18 @@ def patch_exec_value(exec_value: str, spec: ExecPatchSpec) -> str:
     args = list(rest[:split_pos])
     field_codes = list(rest[split_pos:])
 
+    is_flatpak_run = _is_flatpak_exe(executable) and bool(args) and args[0] == "run"
+    flatpak_existing_env: dict[str, str] = {}
+    if is_flatpak_run:
+        cleaned_fp_args: list[str] = [args[0]]
+        for arg in args[1:]:
+            if arg.startswith("--env=") and "=" in arg[len("--env="):]:
+                ek, ev = arg[len("--env="):].split("=", 1)
+                flatpak_existing_env[ek] = ev
+            else:
+                cleaned_fp_args.append(arg)
+        args = cleaned_fp_args
+
     # Remove conflicting flags if requested
     if spec.remove_flag_prefixes:
         filtered: list[str] = []
@@ -95,7 +167,6 @@ def patch_exec_value(exec_value: str, spec: ExecPatchSpec) -> str:
                 continue
             key = _flag_key(arg)
             if any(key == pref or arg.startswith(pref + "=") for pref in spec.remove_flag_prefixes):
-                # If flag took a separate value token (e.g. --ozone-platform wayland), drop that value too
                 if "=" not in arg and i + 1 < len(args) and not args[i + 1].startswith("-"):
                     skip_next = True
                 continue
@@ -121,22 +192,31 @@ def patch_exec_value(exec_value: str, spec: ExecPatchSpec) -> str:
             updated_args.append(flag)
             seen_keys.add(k)
 
-    # Merge env vars (preserve existing unrelated env vars, update target ones)
-    merged_env = dict(existing_env)
-    for k, v in spec.env_vars.items():
-        merged_env[k] = v
-
     out_tokens: list[str] = []
-    if merged_env:
-        out_tokens.append("env")
-        for k, v in merged_env.items():
-            out_tokens.append(f"{k}={v}")
-    elif had_env_cmd:
-        out_tokens.append("env")
-
-    out_tokens.append(executable)
-    out_tokens.extend(updated_args)
-    out_tokens.extend(field_codes)
+    if is_flatpak_run:
+        # Inject environment variables INSIDE the Flatpak sandbox via `flatpak run --env=K=V`
+        merged_fp_env = dict(existing_env)
+        merged_fp_env.update(flatpak_existing_env)
+        merged_fp_env.update(spec.env_vars)
+        fp_env_flags = [f"--env={k}={v}" for k, v in merged_fp_env.items()]
+        out_tokens.append(executable)
+        out_tokens.append("run")
+        out_tokens.extend(fp_env_flags)
+        out_tokens.extend(updated_args[1:])
+        out_tokens.extend(field_codes)
+    else:
+        merged_env = dict(existing_env)
+        for k, v in spec.env_vars.items():
+            merged_env[k] = v
+        if merged_env:
+            out_tokens.append("env")
+            for k, v in merged_env.items():
+                out_tokens.append(f"{k}={v}")
+        elif had_env_cmd:
+            out_tokens.append("env")
+        out_tokens.append(executable)
+        out_tokens.extend(updated_args)
+        out_tokens.extend(field_codes)
 
     return " ".join(_format_token(tok) for tok in out_tokens)
 

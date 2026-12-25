@@ -40,6 +40,12 @@ HOTKEY_MAP: dict[str, str] = {
     "alt+space": "Alt+space",
 }
 
+IBUS_GNOME_HOTKEY_MAP: dict[str, str] = {
+    "ctrl+space": "['<Control>space']",
+    "super+space": "['<Super>space']",
+    "alt+space": "['<Alt>space']",
+}
+
 
 def resolve_rime_schema(name: str | None) -> str:
     if not name:
@@ -62,6 +68,137 @@ def build_rime_default_custom(schema_id: str = "rime_ice", page_size: int | None
     if page_size is not None:
         lines.append(f"  menu/page_size: {page_size}")
     return "\n".join(lines) + "\n"
+
+
+def patch_rime_default_custom(
+    existing: str | None,
+    *,
+    schema_id: str | None = None,
+    page_size: int | None = None,
+) -> str:
+    """Losslessly merge schema_list and/or menu/page_size into an existing default.custom.yaml."""
+    if not existing or not existing.strip():
+        return build_rime_default_custom(schema_id=schema_id or "rime_ice", page_size=page_size)
+
+    raw_lines = existing.splitlines()
+    out: list[str] = []
+    has_patch = False
+    replaced_schema = False
+    replaced_page_size = False
+    i = 0
+    n = len(raw_lines)
+
+    while i < n:
+        line = raw_lines[i]
+        stripped = line.strip()
+        if stripped == "patch:":
+            has_patch = True
+            out.append(line)
+            i += 1
+            continue
+
+        if schema_id is not None and stripped.startswith("schema_list:"):
+            indent = len(line) - len(line.lstrip(" "))
+            prefix = " " * indent
+            out.append(f"{prefix}schema_list:")
+            out.append(f"{prefix}  - schema: {schema_id}")
+            replaced_schema = True
+            i += 1
+            while i < n:
+                nxt = raw_lines[i]
+                nxt_strip = nxt.strip()
+                if not nxt_strip or nxt_strip.startswith("#"):
+                    i += 1
+                    continue
+                nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                if nxt_indent > indent or (nxt_indent == indent and nxt_strip.startswith("- ")):
+                    i += 1
+                    continue
+                break
+            continue
+
+        if page_size is not None and stripped.startswith("menu/page_size:"):
+            indent = len(line) - len(line.lstrip(" "))
+            out.append(f"{' ' * indent}menu/page_size: {page_size}")
+            replaced_page_size = True
+            i += 1
+            continue
+
+        out.append(line)
+        i += 1
+
+    if not has_patch:
+        if out and out[-1].strip():
+            out.append("")
+        out.append("patch:")
+
+    if schema_id is not None and not replaced_schema:
+        # Insert right after `patch:`
+        for idx, ln in enumerate(out):
+            if ln.strip() == "patch:":
+                out[idx + 1 : idx + 1] = ["  schema_list:", f"    - schema: {schema_id}"]
+                break
+
+    if page_size is not None and not replaced_page_size:
+        out.append(f"  menu/page_size: {page_size}")
+
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def patch_ibus_rime_custom(existing: str | None, *, layout: str | None = None) -> str:
+    """Losslessly update `style/horizontal` in ~/.config/ibus/rime/ibus_rime.custom.yaml."""
+    if layout not in {"horizontal", "vertical"}:
+        return existing or ""
+    horiz_val = "true" if layout == "horizontal" else "false"
+    if not existing or not existing.strip():
+        return (
+            "# Managed by imedoc — IBus-Rime candidate panel orientation\n"
+            "patch:\n"
+            f"  style/horizontal: {horiz_val}\n"
+        )
+    lines = existing.splitlines()
+    out: list[str] = []
+    has_patch = False
+    replaced = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped == "patch:":
+            has_patch = True
+            out.append(line)
+            continue
+        if stripped.startswith("style/horizontal:"):
+            indent = len(line) - len(line.lstrip(" "))
+            out.append(f"{' ' * indent}style/horizontal: {horiz_val}")
+            replaced = True
+            continue
+        out.append(line)
+    if not has_patch:
+        out.append("patch:")
+    if not replaced:
+        out.append(f"  style/horizontal: {horiz_val}")
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def plan_ibus_gsettings_tune(
+    snapshot: SystemSnapshot,
+    *,
+    font: str | None = None,
+    hotkey: str | None = None,
+) -> list[tuple[str, str, str]]:
+    """Return [(schema, key, value)] gsettings mutations for IBus / GNOME tuning."""
+    if snapshot.active_framework != "ibus":
+        return []
+    mutations: list[tuple[str, str, str]] = []
+    if font:
+        escaped_font = font.replace("'", "\\'")
+        mutations.append(("org.freedesktop.ibus.panel", "use-custom-font", "true"))
+        mutations.append(("org.freedesktop.ibus.panel", "custom-font", f"'{escaped_font}'"))
+    if hotkey and snapshot.desktop == "gnome":
+        key_norm = hotkey.strip().lower()
+        if key_norm not in IBUS_GNOME_HOTKEY_MAP:
+            raise ValueError(f"Unsupported hotkey '{hotkey}'. Choose from: {', '.join(sorted(IBUS_GNOME_HOTKEY_MAP))}")
+        mutations.append(("org.gnome.desktop.wm.keybindings", "switch-input-source", IBUS_GNOME_HOTKEY_MAP[key_norm]))
+    return mutations
 
 
 def build_rime_grammar_custom() -> str:
@@ -308,6 +445,25 @@ def plan_tune_actions(
                 )
             )
 
+    if fw == "ibus" and layout is not None:
+        ibus_rime_dir = home / ".config/ibus/rime"
+        if ibus_rime_dir.is_dir():
+            ibus_custom = ibus_rime_dir / "ibus_rime.custom.yaml"
+            orig_ibus = ibus_custom.read_text(encoding="utf-8", errors="replace") if ibus_custom.is_file() else None
+            desired_ibus = patch_ibus_rime_custom(orig_ibus, layout=layout)
+            if orig_ibus != desired_ibus:
+                actions.append(
+                    FileFixAction(
+                        action_id="tune:ibus-rime-layout",
+                        category="rime",
+                        target_path=ibus_custom,
+                        description_en=f"Set IBus-Rime candidate layout to `{layout}` in {ibus_custom}",
+                        description_zh=f"将 IBus-Rime 候选框设置为 `{layout}` 方向（{ibus_custom}）",
+                        original_content=orig_ibus,
+                        new_content=desired_ibus,
+                    )
+                )
+
     if page_size is not None or schema is not None:
         rime_dir = (
             home / ".config/ibus/rime"
@@ -317,16 +473,16 @@ def plan_tune_actions(
         if rime_dir.is_dir():
             custom_file = rime_dir / "default.custom.yaml"
             orig = custom_file.read_text(encoding="utf-8", errors="replace") if custom_file.is_file() else None
-            schema_id = resolve_rime_schema(schema)
-            desired = build_rime_default_custom(schema_id=schema_id, page_size=page_size)
+            explicit_schema = resolve_rime_schema(schema) if schema is not None else None
+            desired = patch_rime_default_custom(orig, schema_id=explicit_schema, page_size=page_size)
             if orig != desired:
                 actions.append(
                     FileFixAction(
                         action_id="tune:rime-default-custom",
                         category="rime",
                         target_path=custom_file,
-                        description_en=f"Update Rime schema (`{schema_id}`) / page size ({page_size or 'default'}) in {custom_file}",
-                        description_zh=f"更新 Rime 方案（`{schema_id}`）与候选词数量（{page_size or '默认'}）",
+                        description_en=f"Update Rime schema (`{explicit_schema or 'keep existing'}`) / page size ({page_size or 'keep existing'}) in {custom_file}",
+                        description_zh=f"无损更新 Rime 方案（`{explicit_schema or '保留原方案'}`）与候选词数量（{page_size or '保留原设置'}）",
                         original_content=orig,
                         new_content=desired,
                     )

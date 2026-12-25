@@ -78,6 +78,21 @@ class TestDesktopPatcher(unittest.TestCase):
         self.assertIn("Exec=env XMODIFIERS=@im=fcitx QT_IM_MODULE=fcitx GTK_IM_MODULE=fcitx /usr/bin/wechat %U", patched_wechat)
         self.assertFalse(exec_needs_patch(patched_wechat, wechat_spec))
 
+    def test_flatpak_env_injection_and_desktop_entry_dollar_escaping(self) -> None:
+        # Flatpak apps must receive --env=KEY=VAL inside `flatpak run`, not outer host `env`
+        fp_raw = "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=wechat com.tencent.WeChat @@u %U @@"
+        spec = ExecPatchSpec(env_vars={"XMODIFIERS": "@im=fcitx", "QT_IM_MODULE": "fcitx"})
+        fp_patched = patch_exec_value(fp_raw, spec)
+        self.assertTrue(fp_patched.startswith("/usr/bin/flatpak run --env=XMODIFIERS=@im=fcitx --env=QT_IM_MODULE=fcitx "))
+        self.assertTrue(fp_patched.endswith("com.tencent.WeChat @@u %U @@"))
+        self.assertEqual(patch_exec_value(fp_patched, spec), fp_patched)
+
+        # Single-quoted shell arguments containing $HOME and `cmd` must escape $ and ` inside double quotes idempotently
+        tricky = "/bin/sh -c 'FOO=$HOME/bar `uname` exec /opt/app' %U"
+        tricky_patched = patch_exec_value(tricky, ExecPatchSpec(env_vars={"QT_IM_MODULE": "fcitx"}))
+        self.assertIn('\\"FOO=\\$HOME/bar"' if False else '"FOO=\\$HOME/bar \\`uname\\` exec /opt/app"', tricky_patched)
+        self.assertEqual(patch_exec_value(tricky_patched, ExecPatchSpec(env_vars={"QT_IM_MODULE": "fcitx"})), tricky_patched)
+
 
 if __name__ == "__main__":
     unittest.main()

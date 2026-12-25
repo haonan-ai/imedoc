@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .backup import create_backup
 from .models import SetupPreset, SystemSnapshot
@@ -14,10 +15,10 @@ from .tuner import (
     WANXIANG_GRAM_FILENAME,
     WANXIANG_GRAM_LICENSE,
     WANXIANG_GRAM_URL,
-    build_rime_default_custom,
     build_rime_grammar_custom,
     compute_gnome_input_sources,
     format_gsettings_sources,
+    patch_rime_default_custom,
     resolve_rime_schema,
 )
 
@@ -32,12 +33,17 @@ class SetupStep:
 
 
 def resolve_git_url(url: str, mirror: str | None = None) -> str:
+    """Apply either a URL-prefix proxy (e.g. https://ghfast.top) or a domain mirror (e.g. https://kkgithub.com)."""
     if not mirror:
         return url
     mirror_clean = mirror.rstrip("/")
-    if url.startswith("https://github.com/"):
-        return f"{mirror_clean}/{url}"
-    return url
+    if not url.startswith("https://github.com/"):
+        return url
+    rel_path = url[len("https://github.com/"):]
+    host = (urlparse(mirror_clean).hostname or "").lower()
+    if mirror_clean.endswith("/github.com") or "github" in host:
+        return f"{mirror_clean}/{rel_path}"
+    return f"{mirror_clean}/{url}"
 
 
 def rime_user_dir(framework: str, home_dir: Path) -> Path:
@@ -188,7 +194,7 @@ def build_setup_plan(
                     kind="rime-deploy",
                     command=("rime_deployer", "--build", str(dest), "/usr/share/rime-data", str(build_dir)),
                     description_en=f"Pre-compile Rime schemas & dictionary in {dest}",
-                    description_zh=f"自动预编译 Rime 方案与词库（无需手动点「重新部署」）",
+                    description_zh="自动预编译 Rime 方案与词库（无需手动点「重新部署」）",
                     requires_sudo=False,
                 )
             )
@@ -259,6 +265,8 @@ def execute_setup_plan(
     preset: SetupPreset,
     steps: list[SetupStep],
     home_dir: Path | None = None,
+    *,
+    create_step_backups: bool = True,
 ) -> None:
     """Execute setup steps safely, backing up any existing Rime dir before replacing."""
     home = home_dir or Path.home()
@@ -275,19 +283,22 @@ def execute_setup_plan(
                 shutil.move(str(dest), str(backup_target))
             dest.parent.mkdir(parents=True, exist_ok=True)
         elif st.kind == "im-config":
-            # Snapshot user .xinputrc before im-config edits it
-            xinputrc = home / ".xinputrc"
-            create_backup([xinputrc], tag="setup-im-config", home_dir=home)
+            if create_step_backups:
+                xinputrc = home / ".xinputrc"
+                create_backup([xinputrc], tag="setup-im-config", home_dir=home)
         elif st.kind == "rime-default-custom":
             target = Path(st.command[1])
             schema_id = st.command[2] if len(st.command) > 2 else "rime_ice"
-            create_backup([target], tag="setup-rime-schema", home_dir=home)
+            if create_step_backups:
+                create_backup([target], tag="setup-rime-schema", home_dir=home)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(build_rime_default_custom(schema_id), encoding="utf-8")
+            orig = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else None
+            target.write_text(patch_rime_default_custom(orig, schema_id=schema_id), encoding="utf-8")
             continue
         elif st.kind == "rime-grammar-custom":
             target = Path(st.command[1])
-            create_backup([target], tag="setup-rime-grammar", home_dir=home)
+            if create_step_backups:
+                create_backup([target], tag="setup-rime-grammar", home_dir=home)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(build_rime_grammar_custom(), encoding="utf-8")
             continue

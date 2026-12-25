@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
 ```bash
-sudo apt install ./imedoc_0.2.0_all.deb
+sudo apt install ./imedoc_0.2.1_all.deb
 # 或免安装直接运行：
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -106,7 +106,7 @@ imedoc restore latest
   - `ja-mozc` / `ko-hangul`：同步支持日语与韩语 CJK 预设
   - 支持 `--mirror` 参数为国内网络指定 GitHub 镜像加速前缀。
 - **安全的用户态应用兼容修复（`imedoc fix`）**：
-  自动扫描并修复 **VS Code、Cursor、Windsurf、Chrome、Chromium、Obsidian、Discord、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、WPS Office、JetBrains IDE**。
+  自动扫描并修复 **VS Code（deb/Snap/Flathub）、Google Antigravity、Cursor、Windsurf、Chrome、Chromium、Edge、Brave、Obsidian、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE**（共 21 类主流桌面应用，原生兼容 Flatpak `--env=` 容器穿透）。
   - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；
   - 精准区分 **GNOME Wayland + Fcitx5**（通过 XWayland + 环境变量绕开 Mutter 缺陷）与 **KDE/Sway Wayland 或 IBus**（启用原生 `--enable-wayland-ime --wayland-text-input-version=3`）；
   - 严格幂等：重复执行 `imedoc fix` 零重复参数。

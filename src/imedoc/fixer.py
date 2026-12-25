@@ -92,19 +92,39 @@ def patch_fcitx5_config_behavior(existing: str | None) -> str:
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def build_fcitx5_profile_content(im_name: str = "rime") -> str:
+def _infer_xkb_layout(snapshot: SystemSnapshot, existing_profile: str | None) -> str:
+    """Preserve user's existing non-US XKB keyboard layout (e.g. gb, de, jp, us-dvorak) if present."""
+    if existing_profile:
+        for line in existing_profile.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("Name=keyboard-"):
+                val = stripped[len("Name=keyboard-"):].strip()
+                if val:
+                    return val
+            if stripped.startswith("Default Layout="):
+                val = stripped[len("Default Layout="):].strip()
+                if val:
+                    return val
+    for stype, sid in snapshot.gnome_input_sources:
+        if stype == "xkb" and sid:
+            return sid.replace("+", "-")
+    return "us"
+
+
+def build_fcitx5_profile_content(im_name: str = "rime", keyboard_layout: str = "us") -> str:
+    base_layout = keyboard_layout.split("-", 1)[0] if "-" in keyboard_layout else keyboard_layout
     return (
         "[Groups/0]\n"
         "# Group Name\n"
         "Name=Default\n"
         "# Layout\n"
-        "Default Layout=us\n"
+        f"Default Layout={base_layout}\n"
         "# Default Input Method\n"
         f"DefaultIM={im_name}\n"
         "\n"
         "[Groups/0/Items/0]\n"
         "# Name\n"
-        "Name=keyboard-us\n"
+        f"Name=keyboard-{keyboard_layout}\n"
         "# Layout\n"
         "Layout=\n"
         "\n"
@@ -256,15 +276,16 @@ def plan_fixes(
         prof_file = home / ".config/fcitx5/profile"
         orig_prof = prof_file.read_text(encoding="utf-8", errors="replace") if prof_file.is_file() else None
         im_name = infer_fcitx5_im_name(snapshot, explicit_im=fcitx5_im_name)
-        desired_prof = build_fcitx5_profile_content(im_name)
+        kb_layout = _infer_xkb_layout(snapshot, orig_prof)
+        desired_prof = build_fcitx5_profile_content(im_name, keyboard_layout=kb_layout)
         if orig_prof != desired_prof:
             actions.append(
                 FileFixAction(
                     action_id=f"profile:fcitx5-{im_name}",
                     category="profile",
                     target_path=prof_file,
-                    description_en=f"Pre-enable `{im_name}` alongside `keyboard-us` in ~/.config/fcitx5/profile",
-                    description_zh=f"在 ~/.config/fcitx5/profile 中自动启用 `keyboard-us` 与 `{im_name}`（无需手动打开 fcitx5-configtool 添加）",
+                    description_en=f"Pre-enable `{im_name}` alongside `keyboard-{kb_layout}` in ~/.config/fcitx5/profile",
+                    description_zh=f"在 ~/.config/fcitx5/profile 中自动启用 `keyboard-{kb_layout}` 与 `{im_name}`（无需手动打开 fcitx5-configtool 添加）",
                     original_content=orig_prof,
                     new_content=desired_prof,
                 )
@@ -351,14 +372,26 @@ def apply_fixes(
     actions: list[FileFixAction],
     home_dir: Path | None = None,
     refresh_desktop_db: bool = True,
+    *,
+    tag: str = "fix",
+    gsettings_entries: list[dict[str, str]] | None = None,
+    skip_backup: bool = False,
 ) -> tuple[str, Path, list[Path]]:
     """Back up all targets atomically, write new files, and refresh XDG desktop cache."""
-    if not actions:
+    if not actions and not gsettings_entries:
         return "", Path(), []
 
     home = home_dir or Path.home()
     targets = [a.target_path for a in actions]
-    backup_id, snap_dir = create_backup(targets, tag="fix", home_dir=home)
+    if skip_backup:
+        backup_id, snap_dir = "", Path()
+    else:
+        backup_id, snap_dir = create_backup(
+            targets,
+            tag=tag,
+            home_dir=home,
+            gsettings_entries=gsettings_entries,
+        )
 
     written: list[Path] = []
     touched_apps = False

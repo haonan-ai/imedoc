@@ -90,7 +90,7 @@ class TestV020Features(unittest.TestCase):
 
     def test_setup_with_double_pinyin_schema_and_grammar_model(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            probe, _, home = make_ubuntu_probe(
+            probe, _, _ = make_ubuntu_probe(
                 Path(td),
                 desktop="ubuntu:GNOME",
                 session="wayland",
@@ -113,13 +113,13 @@ class TestV020Features(unittest.TestCase):
             self.assertIn("rime-deploy", kinds)
             self.assertIn("gsettings", kinds)
 
-            apt_step = [s for s in steps if s.kind == "apt" and "install" in s.command][0]
+            apt_step = next(s for s in steps if s.kind == "apt" and "install" in s.command)
             self.assertIn("librime-plugin-octagram", apt_step.command)
 
-            gram_dl = [s for s in steps if s.kind == "download-gram"][0]
+            gram_dl = next(s for s in steps if s.kind == "download-gram")
             self.assertIn("https://ghfast.top/https://github.com/amzxyz/rime-wanxiang-data/", gram_dl.command[-1])
 
-            schema_custom = [s for s in steps if s.kind == "rime-grammar-custom"][0]
+            schema_custom = next(s for s in steps if s.kind == "rime-grammar-custom")
             self.assertTrue(schema_custom.command[1].endswith("double_pinyin_flypy.custom.yaml"))
 
     def test_tune_classicui_hotkey_and_rime_page_size_with_rollback(self) -> None:
@@ -183,11 +183,101 @@ class TestV020Features(unittest.TestCase):
             ("typora.desktop", "typora"),
             ("org.telegram.desktop.desktop", "telegram"),
             ("dev.zed.Zed.desktop", "zed"),
+            ("antigravity.desktop", "antigravity"),
+            ("com.visualstudio.code.desktop", "vscode"),
+            ("com.wps.Office.desktop", "wps"),
+            ("microsoft-edge.desktop", "edge"),
+            ("brave-browser.desktop", "brave"),
+            ("com.slack.Slack.desktop", "slack"),
         ]:
             rule = match_app_rule(fname)
             self.assertIsNotNone(rule, msg=f"Should match {fname}")
             assert rule is not None
             self.assertEqual(rule.app_id, expected_id)
+
+    def test_zed_never_gets_ozone_flags_and_heals_stale_ozone_flags(self) -> None:
+        from imedoc.apps import resolve_app_patch_spec
+        from imedoc.desktop import patch_desktop_content
+        from imedoc.models import InstalledApp, SystemSnapshot
+
+        snap = SystemSnapshot(desktop="kde", session_type="wayland", im_config_active="fcitx5")
+        zed_app = InstalledApp(
+            app_id="zed",
+            display_name="Zed Editor",
+            category="native",
+            desktop_filename="dev.zed.Zed.desktop",
+            system_path=Path("/usr/share/applications/dev.zed.Zed.desktop"),
+            user_path=None,
+            active_path=Path("/usr/share/applications/dev.zed.Zed.desktop"),
+        )
+        spec, _, _ = resolve_app_patch_spec(zed_app, snap)
+        assert spec is not None
+        stale_zed = "[Desktop Entry]\nExec=/usr/libexec/zed-editor --ozone-platform-hint=auto --enable-wayland-ime %U\n"
+        healed = patch_desktop_content(stale_zed, spec)
+        self.assertNotIn("--ozone-platform", healed)
+        self.assertNotIn("--enable-wayland-ime", healed)
+        self.assertIn("XMODIFIERS=@im=fcitx", healed)
+
+    def test_lossless_rime_tune_and_ibus_tune_and_non_us_xkb_layout(self) -> None:
+        from imedoc.fixer import plan_fixes
+        from imedoc.setup_flow import resolve_git_url
+        from imedoc.tuner import plan_ibus_gsettings_tune
+
+        # Domain mirror vs prefix proxy
+        self.assertEqual(
+            resolve_git_url("https://github.com/iDvel/rime-ice.git", "https://kkgithub.com"),
+            "https://kkgithub.com/iDvel/rime-ice.git",
+        )
+        self.assertEqual(
+            resolve_git_url("https://github.com/iDvel/rime-ice.git", "https://ghfast.top"),
+            "https://ghfast.top/https://github.com/iDvel/rime-ice.git",
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Tuning --page-size 7 must NOT wipe previously pinned double_pinyin_flypy or custom keys!
+            probe, _, home = make_ubuntu_probe(
+                Path(td) / "fcitx",
+                desktop="ubuntu:GNOME",
+                session="x11",
+                dpkg_lines=["ii\tfcitx5\t5.1.7", "ii\tfcitx5-rime\t5.1.5"],
+                im_config_active="fcitx5",
+                gnome_input_sources="[('xkb', 'gb')]",
+            )
+            rdir = home / ".local/share/fcitx5/rime"
+            rdir.mkdir(parents=True)
+            (rdir / "default.custom.yaml").write_text(
+                "patch:\n  schema_list:\n    - schema: double_pinyin_flypy\n  ascii_composer/switch_key:\n    Caps_Lock: commit_code\n",
+                encoding="utf-8",
+            )
+            snap = probe.collect()
+            tune_page = plan_tune_actions(snap, page_size=7)
+            self.assertEqual(len(tune_page), 1)
+            self.assertIn("double_pinyin_flypy", tune_page[0].new_content)
+            self.assertIn("Caps_Lock: commit_code", tune_page[0].new_content)
+            self.assertIn("menu/page_size: 7", tune_page[0].new_content)
+
+            # Non-US XKB layout ('gb') preserved when generating fcitx5/profile
+            fix_acts = plan_fixes(snap, include_env=False, include_autostart=False, include_apps=False, include_behavior=False)
+            prof_act = next(a for a in fix_acts if a.category == "profile")
+            self.assertIn("Name=keyboard-gb", prof_act.new_content)
+            self.assertIn("Default Layout=gb", prof_act.new_content)
+
+            # 2. Ubuntu GNOME Wayland default `gnome-ibus-rime` supports `imedoc tune`!
+            p_ibus, _, home_ibus = make_ubuntu_probe(
+                Path(td) / "ibus",
+                desktop="ubuntu:GNOME",
+                session="wayland",
+                dpkg_lines=["ii\tibus\t1.5.29", "ii\tibus-rime\t1.5.0"],
+                im_config_active="ibus",
+            )
+            (home_ibus / ".config/ibus/rime").mkdir(parents=True)
+            snap_ibus = p_ibus.collect()
+            ibus_acts = plan_tune_actions(snap_ibus, layout="horizontal", page_size=8)
+            self.assertEqual(len(ibus_acts), 2)
+            layout_act = next(a for a in ibus_acts if a.action_id == "tune:ibus-rime-layout")
+            self.assertIn("style/horizontal: true", layout_act.new_content)
+            gs_muts = plan_ibus_gsettings_tune(snap_ibus, font="Noto Sans CJK SC 13", hotkey="super+space")
+            self.assertEqual(len(gs_muts), 3)
 
 
 if __name__ == "__main__":

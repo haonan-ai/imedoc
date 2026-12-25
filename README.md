@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.2.0_all.deb
+sudo apt install ./imedoc_0.2.1_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -106,7 +106,7 @@ imedoc restore latest
   - `fcitx5-pinyin` — Zero-YAML `Fcitx5` Pinyin + optional CloudPinyin
   - `ja-mozc` / `ko-hangul` — Japanese & Korean CJK presets
 - **Safe User-Local App Compatibility Fixer (`imedoc fix`)**:
-  Automatically scans and patches **VS Code, Cursor, Windsurf, Google Chrome, Chromium, Obsidian, Discord, WeChat Linux, QQ Linux, Feishu (Lark), DingTalk, Typora, Telegram, Zed, WPS Office, and JetBrains IDEs** via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so `apt upgrade` never wipes your fixes.
+  Automatically scans and patches **VS Code (deb/Snap/Flathub), Google Antigravity, Cursor, Windsurf, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, Discord, Slack, WeChat Linux, QQ Linux, Feishu (Lark), DingTalk, Typora, Telegram, Zed, Sublime Text, WPS Office, and JetBrains IDEs** via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so `apt upgrade` never wipes your fixes.
   - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).
   - Strictly idempotent: running `imedoc fix` twice produces zero duplicate flags.
 - **HiDPI / Layout / Hotkey Tuner & Dictionary Updater (`imedoc tune`, `imedoc update`)**:
@@ -121,7 +121,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (14 rules + JSON)** | **Yes** | **Yes (user-local)** | **Yes (SHA-256)** | **Yes** |
+| **`imedoc`** | **Yes (18 rules + JSON)** | **Yes** | **Yes (21 apps, user-local + Flatpak)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |

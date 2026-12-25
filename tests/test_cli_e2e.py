@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from imedoc import __version__
+
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 
 
@@ -29,7 +31,7 @@ class TestCliE2E(unittest.TestCase):
     def test_version_and_presets_json(self) -> None:
         r = run_cli("--version")
         self.assertEqual(r.returncode, 0)
-        self.assertIn("imedoc 0.2.0", r.stdout)
+        self.assertIn(f"imedoc {__version__}", r.stdout)
 
         r2 = run_cli("presets", "--json")
         self.assertEqual(r2.returncode, 0)

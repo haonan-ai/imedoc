@@ -37,7 +37,7 @@ class TestPresetsAndSetup(unittest.TestCase):
             snap = probe.collect()
             preset, steps = build_setup_plan(snap, preset_id="gnome-ibus-rime", mirror="https://ghfast.top/")
             self.assertEqual(preset.preset_id, "gnome-ibus-rime")
-            apt_install = [s for s in steps if s.kind == "apt" and "install" in s.command][0]
+            apt_install = next(s for s in steps if s.kind == "apt" and "install" in s.command)
             self.assertNotIn("ibus", apt_install.command)
             self.assertNotIn("im-config", apt_install.command)
             self.assertIn("ibus-rime", apt_install.command)
@@ -45,7 +45,7 @@ class TestPresetsAndSetup(unittest.TestCase):
             # Already on ibus -> no redundant im-config step
             self.assertEqual([s for s in steps if s.kind == "im-config"], [])
             # Git clone targets ~/.config/ibus/rime with mirror prefix
-            clone_step = [s for s in steps if s.kind == "git-clone"][0]
+            clone_step = next(s for s in steps if s.kind == "git-clone")
             self.assertIn("https://ghfast.top/https://github.com/iDvel/rime-ice.git", clone_step.command)
             self.assertEqual(clone_step.command[-1], str(home / ".config/ibus/rime"))
 

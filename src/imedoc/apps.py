@@ -25,10 +25,22 @@ APP_RULES: tuple[AppRule, ...] = (
         category="electron",
         desktop_patterns=(
             "com.microsoft.VSCode.desktop",
+            "com.visualstudio.code.desktop",
+            "com.visualstudio.code-oss.desktop",
             "code.desktop",
+            "code-oss.desktop",
             "code_code.desktop",
             "codium.desktop",
+            "vscodium.desktop",
+            "com.vscodium.codium.desktop",
         ),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="antigravity",
+        display_name="Google Antigravity",
+        category="electron",
+        desktop_patterns=("antigravity.desktop", "google-antigravity.desktop"),
         supports_wayland_ime_flags=True,
     ),
     AppRule(
@@ -60,6 +72,20 @@ APP_RULES: tuple[AppRule, ...] = (
         supports_wayland_ime_flags=True,
     ),
     AppRule(
+        app_id="edge",
+        display_name="Microsoft Edge",
+        category="chromium",
+        desktop_patterns=("microsoft-edge*.desktop", "com.microsoft.Edge.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="brave",
+        display_name="Brave Browser",
+        category="chromium",
+        desktop_patterns=("brave-browser.desktop", "com.brave.Browser.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
         app_id="obsidian",
         display_name="Obsidian",
         category="electron",
@@ -71,6 +97,13 @@ APP_RULES: tuple[AppRule, ...] = (
         display_name="Discord",
         category="electron",
         desktop_patterns=("discord.desktop", "com.discordapp.Discord.desktop", "discord_discord.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="slack",
+        display_name="Slack",
+        category="electron",
+        desktop_patterns=("slack.desktop", "com.slack.Slack.desktop", "slack_slack.desktop"),
         supports_wayland_ime_flags=True,
     ),
     AppRule(
@@ -118,9 +151,16 @@ APP_RULES: tuple[AppRule, ...] = (
     AppRule(
         app_id="zed",
         display_name="Zed Editor",
-        category="electron",
+        category="native",
         desktop_patterns=("dev.zed.Zed.desktop", "zed.desktop"),
-        supports_wayland_ime_flags=True,
+        supports_wayland_ime_flags=False,
+    ),
+    AppRule(
+        app_id="sublime",
+        display_name="Sublime Text",
+        category="native",
+        desktop_patterns=("sublime_text.desktop", "com.sublimetext.three.desktop"),
+        supports_wayland_ime_flags=False,
     ),
     AppRule(
         app_id="wps",
@@ -132,6 +172,8 @@ APP_RULES: tuple[AppRule, ...] = (
             "wps-office-wpp.desktop",
             "wps-office-pdf.desktop",
             "wps-office-prometheus.desktop",
+            "com.wps.Office*.desktop",
+            "cn.wps.wps_office*.desktop",
         ),
         supports_wayland_ime_flags=False,
     ),
@@ -225,7 +267,31 @@ def resolve_app_patch_spec(
             f"JetBrains 系列 IDE 依赖 XMODIFIERS=@im={im_tok} 确保中文候选框正常唤起与跟随。",
         )
 
-    if app.category in {"electron", "chromium"}:
+    rule = match_app_rule(app.desktop_filename)
+    allows_ozone_flags = rule.supports_wayland_ime_flags if rule is not None else (app.category in {"electron", "chromium"})
+
+    if app.category == "native" or not allows_ozone_flags:
+        # Native Rust/C++ apps (e.g., Zed GPUI/winit, Sublime Text) do NOT accept Chromium --ozone-* flags;
+        # inject XMODIFIERS/GTK_IM_MODULE and strip any erroneously added Chromium flags.
+        spec = ExecPatchSpec(
+            env_vars={
+                "XMODIFIERS": f"@im={im_tok}",
+                "GTK_IM_MODULE": im_tok,
+            },
+            remove_flag_prefixes=(
+                "--ozone-platform",
+                "--ozone-platform-hint",
+                "--enable-wayland-ime",
+                "--wayland-text-input-version",
+            ),
+        )
+        return (
+            spec,
+            f"Native non-Electron app {app.display_name} uses environment IME routing (no Chromium --ozone flags).",
+            f"{app.display_name} 为原生非 Electron 应用，通过环境变量路由输入法（不接受 Chromium --ozone 参数）。",
+        )
+
+    if app.category in {"electron", "chromium"} and allows_ozone_flags:
         if session == "wayland":
             if desktop == "gnome" and fw == "fcitx5":
                 spec = ExecPatchSpec(

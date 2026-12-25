@@ -6,8 +6,8 @@ import os
 import platform
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .apps import match_app_rule
 from .desktop import extract_exec_lines

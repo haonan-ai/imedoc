@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imedoc"
-version = "0.2.0"
+version = "0.2.1"
 description = "Zero-dependency Linux/Ubuntu CJK IME doctor, smart setup, app compatibility fixer, and lossless rollback CLI."
 readme = "README.md"
 license = {text = "MIT"}
@@ -41,3 +41,7 @@ Issues = "https://github.com/haonan-ai/imedoc/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120

@@ -2,6 +2,17 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.2.1] - 2026-12-25
+
+### Fixed & Optimized
+- **Zed Editor (`dev.zed.Zed.desktop`) native Wayland fix**: Reclassified Zed from `electron` to `native` (Rust/GPUI `winit`), injecting standard IME environment variables and stripping any erroneous Chromium `--ozone-*` flags so Zed launches cleanly on Wayland.
+- **Lossless incremental `default.custom.yaml` merging in `imedoc tune`**: Running `imedoc tune --page-size 7` after pinning Double Pinyin (`--schema flypy`) now preserves your existing schema and custom YAML entries (`ascii_composer`, hotkeys, etc.), and vice versa.
+- **Full `imedoc tune` support on Ubuntu GNOME Wayland (`gnome-ibus-rime`)**: Added `ibus_rime.custom.yaml` candidate orientation (`--layout horizontal|vertical`), IBus panel custom font (`--font`), and GNOME `switch-input-source` keybinding (`--hotkey`) support for IBus stacks.
+- **Complete runtime rollback (`imedoc restore`)**: Snapshots GNOME/IBus `gsettings` values before mutation, consolidates `imedoc setup` backups into a single atomic snapshot, and automatically triggers `rime_deployer --build`, `fcitx5-remote -r`, and `update-desktop-database` on restore so Rime's compiled `build/` cache immediately reflects rollbacks.
+- **Flatpak `--env=` sandbox penetration & FreeDesktop `Exec=` escaping**: Automatically rewrites `flatpak run` entries to pass `--env=XMODIFIERS=... --env=QT_IM_MODULE=...` inside the Flatpak container, and strictly escapes `$` and `` ` `` inside double-quoted `Exec=` arguments idempotently.
+- **Preserves non-US XKB keyboard layouts & domain mirrors**: Retains non-US keyboard layouts (e.g., `gb`, `de`, `jp`, `us-dvorak`) when generating `~/.config/fcitx5/profile`, and supports domain-replacement GitHub mirrors (`https://kkgithub.com`) alongside URL-prefix proxies (`https://ghfast.top`).
+- **Expanded app registry (21 app families) & CI `ruff` linting**: Added Google Antigravity, Microsoft Edge, Brave, Slack, Sublime Text, and Flathub desktop IDs for VS Code (`com.visualstudio.code.desktop`) and WPS Office (`com.wps.Office.desktop`), plus `ruff check` in CI and optional OIDC PyPI publishing in `release.yml`.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

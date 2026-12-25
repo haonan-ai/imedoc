@@ -1,4 +1,4 @@
-"""Structured 14-rule Linux IME health diagnostic engine."""
+"""Structured 18-rule Linux IME health diagnostic engine."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ FCITX5_FRONTENDS = (
 
 
 def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
-    """Evaluate all 14 diagnostic rules against a SystemSnapshot."""
+    """Evaluate all 18 diagnostic rules against a SystemSnapshot."""
     findings: list[Finding] = []
     fw = snapshot.active_framework
 

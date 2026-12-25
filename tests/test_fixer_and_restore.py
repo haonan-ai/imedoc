@@ -90,7 +90,7 @@ class TestFixerAndRestore(unittest.TestCase):
 
     def test_kde_wayland_uses_native_wayland_ime_flags_for_vscode(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            probe, _, home = make_ubuntu_probe(
+            probe, _, _ = make_ubuntu_probe(
                 Path(td),
                 desktop="KDE",
                 session="wayland",
@@ -101,11 +101,11 @@ class TestFixerAndRestore(unittest.TestCase):
             )
             snap = probe.collect()
             actions = plan_fixes(snap, include_env=True, include_autostart=False, include_apps=True, include_profile=False, include_behavior=False)
-            app_act = [a for a in actions if a.action_id == "app:com.microsoft.VSCode.desktop"][0]
+            app_act = next(a for a in actions if a.action_id == "app:com.microsoft.VSCode.desktop")
             self.assertIn("--enable-wayland-ime", app_act.new_content)
             self.assertIn("--wayland-text-input-version=3", app_act.new_content)
             # On KDE Wayland, environment.d must NOT set global GTK_IM_MODULE=fcitx
-            env_act = [a for a in actions if a.action_id == "env:environment.d"][0]
+            env_act = next(a for a in actions if a.action_id == "env:environment.d")
             self.assertIn("XMODIFIERS=@im=fcitx", env_act.new_content)
             self.assertNotIn("GTK_IM_MODULE=fcitx", env_act.new_content)
 
@@ -124,7 +124,7 @@ class TestFixerAndRestore(unittest.TestCase):
             actions = plan_fixes(snap, include_autostart=False, include_apps=False, include_profile=False, include_behavior=False)
             bid, snap_dir, _ = apply_fixes(actions, home_dir=home, refresh_desktop_db=False)
             # Tamper with backed-up file
-            backed = list((snap_dir / "files").iterdir())[0]
+            backed = next(iter((snap_dir / "files").iterdir()))
             backed.write_text("CORRUPTED", encoding="utf-8")
             with self.assertRaises(ValueError):
                 restore_backup(bid, home_dir=home)

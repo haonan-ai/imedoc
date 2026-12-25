@@ -16,25 +16,54 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run full test suite before publishing
+      - name: Install build & lint tooling
+        run: python3 -m pip install build ruff
+      - name: Static lint & full test suite before publishing
         env:
           PYTHONPATH: src
-        run: python3 -m unittest discover -s tests -v
-      - name: Build release artifacts (.deb, .pyz, SHA256SUMS)
+        run: |
+          ruff check src tests scripts
+          python3 -m unittest discover -s tests -v
+      - name: Build release artifacts (.deb, .pyz, wheel, sdist, SHA256SUMS)
         run: |
           python3 scripts/build_zipapp.py
           python3 scripts/build_deb.py
-          (cd dist && sha256sum imedoc_*.deb imedoc.pyz > SHA256SUMS.txt)
+          python3 -m build
+          (cd dist && sha256sum imedoc_*.deb imedoc.pyz imedoc-*.whl imedoc-*.tar.gz > SHA256SUMS.txt)
           ls -lh dist/
+      - name: Upload Python package distributions for optional PyPI job
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
       - name: Upload assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist/imedoc_*.deb dist/imedoc.pyz dist/SHA256SUMS.txt --clobber
+            gh release upload "${GITHUB_REF_NAME}" dist/imedoc_*.deb dist/imedoc.pyz dist/imedoc-*.whl dist/imedoc-*.tar.gz dist/SHA256SUMS.txt --clobber
           else
             gh release create "${GITHUB_REF_NAME}" \
               --title "imedoc ${GITHUB_REF_NAME}" \
               --generate-notes \
-              dist/imedoc_*.deb dist/imedoc.pyz dist/SHA256SUMS.txt
+              dist/imedoc_*.deb dist/imedoc.pyz dist/imedoc-*.whl dist/imedoc-*.tar.gz dist/SHA256SUMS.txt
           fi
+
+  pypi-publish:
+    name: Publish to PyPI (OIDC Trusted Publishing)
+    needs: release
+    if: vars.PYPI_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/imedoc
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

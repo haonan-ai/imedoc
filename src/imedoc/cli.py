@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .backup import list_backups, restore_backup
+from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
 from .doctor import render_doctor_report, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
@@ -21,6 +21,7 @@ from .tuner import (
     HOTKEY_MAP,
     RIME_SCHEMA_ALIASES,
     apply_gnome_input_sources,
+    plan_ibus_gsettings_tune,
     plan_tune_actions,
     update_rime_dictionary,
 )
@@ -192,10 +193,20 @@ def cmd_fix(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print("\n" + t("dry_run_notice", lang))
         return 0
 
-    if actions:
-        backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir)
+    gs_backup = (
+        snapshot_gsettings_keys([("org.gnome.desktop.input-sources", "sources")])
+        if gnome_changed
+        else None
+    )
+    if actions or gs_backup:
+        backup_id, snap_dir, written = apply_fixes(
+            actions,
+            home_dir=snap.home_dir,
+            gsettings_entries=gs_backup,
+        )
         print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
-        print(t("fixes_applied", lang, count=len(written)))
+        if written:
+            print(t("fixes_applied", lang, count=len(written)))
         print(t("restore_hint", lang, backup_id=backup_id))
     if gnome_changed:
         apply_gnome_input_sources(snap, target_fw, dry_run=False)
@@ -219,7 +230,7 @@ def cmd_restore(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         return 0
 
     try:
-        bid, restored = restore_backup(args.backup_id, home_dir=home)
+        bid, restored = restore_backup(args.backup_id, home_dir=home, reload_runtime=True)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -258,9 +269,39 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             print("Aborted." if lang == "en" else "已取消。")
             return 0
 
+    # Pre-snapshot all user config files and gsettings that setup + post-fix will touch
+    # into ONE atomic backup snapshot so a single `imedoc restore latest` rolls everything back.
+    pre_targets: list[Path] = []
+    gs_keys: list[tuple[str, str]] = []
+    for st in steps:
+        if st.kind == "im-config":
+            pre_targets.append(snap.home_dir / ".xinputrc")
+        elif st.kind in {"rime-default-custom", "rime-grammar-custom"}:
+            pre_targets.append(Path(st.command[1]))
+        elif st.kind == "gsettings" and len(st.command) >= 4:
+            gs_keys.append((st.command[2], st.command[3]))
+    if not args.no_fix:
+        predicted_fixes = plan_fixes(
+            snap,
+            target_framework=preset.framework,
+            fcitx5_im_name=preset.fcitx5_im_name or None,
+        )
+        pre_targets.extend(a.target_path for a in predicted_fixes)
+
+    setup_bid = ""
+    setup_snap_dir = Path()
+    gs_snapshot = snapshot_gsettings_keys(gs_keys)
+    if pre_targets or gs_snapshot:
+        setup_bid, setup_snap_dir = create_backup(
+            pre_targets,
+            tag="setup",
+            home_dir=snap.home_dir,
+            gsettings_entries=gs_snapshot or None,
+        )
+
     if steps:
         try:
-            execute_setup_plan(preset, steps, home_dir=snap.home_dir)
+            execute_setup_plan(preset, steps, home_dir=snap.home_dir, create_step_backups=False)
         except RuntimeError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
@@ -274,10 +315,19 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             fcitx5_im_name=preset.fcitx5_im_name or None,
         )
         if fix_actions:
-            bid, snap_dir, written = apply_fixes(fix_actions, home_dir=fresh_snap.home_dir)
-            print("\n" + t("backup_created", lang, backup_id=bid, path=snap_dir))
+            already_backed = {str(p) for p in pre_targets}
+            extra_unbacked = [a.target_path for a in fix_actions if str(a.target_path) not in already_backed]
+            if extra_unbacked or not setup_bid:
+                bid, snap_dir, written = apply_fixes(fix_actions, home_dir=fresh_snap.home_dir, tag="setup")
+                print("\n" + t("backup_created", lang, backup_id=bid, path=snap_dir))
+            else:
+                _, _, written = apply_fixes(fix_actions, home_dir=fresh_snap.home_dir, skip_backup=True)
+                print("\n" + t("backup_created", lang, backup_id=setup_bid, path=setup_snap_dir))
             print(t("fixes_applied", lang, count=len(written)))
-            print(t("restore_hint", lang, backup_id=bid))
+            print(t("restore_hint", lang, backup_id=setup_bid or bid))
+        elif setup_bid:
+            print("\n" + t("backup_created", lang, backup_id=setup_bid, path=setup_snap_dir))
+            print(t("restore_hint", lang, backup_id=setup_bid))
 
     done_msg = (
         "\nSetup complete! Log out and log back in to start typing right away."
@@ -356,18 +406,44 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         page_size=args.page_size,
         schema=args.schema,
     )
-    if not actions:
+    ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
+
+    if snap.active_framework == "ibus" and (args.hidpi is not None or args.theme is not None):
+        note = (
+            "提示：当前框架为 IBus，HiDPI 缩放与候选框主题直接跟随 GNOME 系统缩放与桌面主题（无需配置 classicui.conf）。"
+            if lang == "zh"
+            else "Note: On IBus, HiDPI scaling and panel theme automatically follow GNOME system display scaling & desktop theme."
+        )
+        print(note)
+
+    if not actions and not ibus_gs:
         print(t("no_fixes_needed", lang))
         return 0
 
-    print(format_diff_preview(actions, lang=lang))
+    if actions:
+        print(format_diff_preview(actions, lang=lang))
+    if ibus_gs:
+        hdr = "IBus / GNOME gsettings 调优" if lang == "zh" else "IBus / GNOME gsettings Tuning"
+        print(f"### [tune:ibus-gsettings] {hdr}")
+        for schema_name, key_name, val_str in ibus_gs:
+            print(f"    $ gsettings set {schema_name} {key_name} {val_str}")
     if args.dry_run:
         print("\n" + t("dry_run_notice", lang))
         return 0
 
-    backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir)
+    gs_backup = snapshot_gsettings_keys([(s, k) for s, k, _ in ibus_gs]) if ibus_gs else None
+    backup_id, snap_dir, written = apply_fixes(
+        actions,
+        home_dir=snap.home_dir,
+        tag="tune",
+        gsettings_entries=gs_backup,
+    )
+    if ibus_gs and shutil.which("gsettings"):
+        for schema_name, key_name, val_str in ibus_gs:
+            subprocess.run(["gsettings", "set", schema_name, key_name, val_str], check=False)
     print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
-    print(t("fixes_applied", lang, count=len(written)))
+    if written:
+        print(t("fixes_applied", lang, count=len(written)))
     print(t("restore_hint", lang, backup_id=backup_id))
 
     # Re-compile Rime if default.custom.yaml changed
