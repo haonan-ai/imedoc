@@ -258,6 +258,34 @@ class SystemProbe:
             return installed, enabled
         return installed, None
 
+    def _detect_fcitx5_behavior(self) -> tuple[bool | None, str]:
+        cfg = self.home_dir / ".config/fcitx5/config"
+        if not cfg.is_file():
+            return None, ""
+        active_by_default: bool | None = None
+        share_state = ""
+        in_behavior = False
+        try:
+            text = cfg.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None, ""
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.startswith("["):
+                in_behavior = stripped == "[Behavior]"
+                continue
+            if not in_behavior or "=" not in stripped:
+                continue
+            k, v = stripped.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k == "ActiveByDefault":
+                active_by_default = v.lower() == "true"
+            elif k == "ShareInputState":
+                share_state = v
+        return active_by_default, share_state
+
     def _detect_rime_dirs(self) -> dict[str, list[str]]:
         rime_paths = {
             "fcitx5": self.home_dir / ".local/share/fcitx5/rime",
@@ -387,6 +415,7 @@ class SystemProbe:
         kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
+        fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
         pam_env = (self.home_dir / ".pam_environment").is_file()
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
@@ -410,6 +439,8 @@ class SystemProbe:
             kimpanel_enabled=kimpanel_enabled,
             fcitx5_autostart_exists=autostart,
             fcitx5_profile_ims=fcitx5_profile_ims,
+            fcitx5_active_by_default=fcitx5_active_by_default,
+            fcitx5_share_input_state=fcitx5_share_input_state,
             pam_environment_exists=pam_env,
             rime_dirs=self._detect_rime_dirs(),
             installed_apps=self._detect_installed_apps(),

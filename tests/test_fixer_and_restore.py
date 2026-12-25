@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from imedoc.backup import list_backups, restore_backup
-from imedoc.fixer import apply_fixes, format_diff_preview, plan_fixes
+from imedoc.fixer import apply_fixes, format_diff_preview, patch_fcitx5_config_behavior, plan_fixes
 from tests.fixtures import (
     SAMPLE_CHROME_DESKTOP,
     SAMPLE_VSCODE_DESKTOP,
@@ -44,6 +44,7 @@ class TestFixerAndRestore(unittest.TestCase):
             self.assertIn("env:environment.d", action_ids)
             self.assertIn("autostart:fcitx5", action_ids)
             self.assertIn("profile:fcitx5-rime", action_ids)
+            self.assertIn("behavior:fcitx5-config", action_ids)
             self.assertIn("app:com.microsoft.VSCode.desktop", action_ids)
             self.assertIn("app:google-chrome.desktop", action_ids)
             self.assertIn("app:wechat.desktop", action_ids)
@@ -85,6 +86,7 @@ class TestFixerAndRestore(unittest.TestCase):
             self.assertFalse((home / ".config/autostart/fcitx5.desktop").exists())
             self.assertFalse((home / ".config/environment.d/60-imedoc.conf").exists())
             self.assertFalse((home / ".config/fcitx5/profile").exists())
+            self.assertFalse((home / ".config/fcitx5/config").exists())
 
     def test_kde_wayland_uses_native_wayland_ime_flags_for_vscode(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -98,7 +100,7 @@ class TestFixerAndRestore(unittest.TestCase):
                 apps={"com.microsoft.VSCode.desktop": SAMPLE_VSCODE_DESKTOP},
             )
             snap = probe.collect()
-            actions = plan_fixes(snap, include_env=True, include_autostart=False, include_apps=True, include_profile=False)
+            actions = plan_fixes(snap, include_env=True, include_autostart=False, include_apps=True, include_profile=False, include_behavior=False)
             app_act = [a for a in actions if a.action_id == "app:com.microsoft.VSCode.desktop"][0]
             self.assertIn("--enable-wayland-ime", app_act.new_content)
             self.assertIn("--wayland-text-input-version=3", app_act.new_content)
@@ -119,13 +121,32 @@ class TestFixerAndRestore(unittest.TestCase):
                 env_files={".bashrc": "export QT_IM_MODULE=fcitx5\n"},
             )
             snap = probe.collect()
-            actions = plan_fixes(snap, include_autostart=False, include_apps=False, include_profile=False)
+            actions = plan_fixes(snap, include_autostart=False, include_apps=False, include_profile=False, include_behavior=False)
             bid, snap_dir, _ = apply_fixes(actions, home_dir=home, refresh_desktop_db=False)
             # Tamper with backed-up file
             backed = list((snap_dir / "files").iterdir())[0]
             backed.write_text("CORRUPTED", encoding="utf-8")
             with self.assertRaises(ValueError):
                 restore_backup(bid, home_dir=home)
+
+    def test_patch_fcitx5_config_preserves_custom_hotkeys(self) -> None:
+        existing = (
+            "[Hotkey/TriggerKeys]\n"
+            "0=Super+space\n\n"
+            "[Behavior]\n"
+            "ActiveByDefault=False\n"
+            "PreeditEnabledByDefault=True\n"
+            "ShareInputState=No\n"
+        )
+        patched = patch_fcitx5_config_behavior(existing)
+        self.assertIn("0=Super+space", patched)
+        self.assertIn("PreeditEnabledByDefault=True", patched)
+        self.assertIn("ActiveByDefault=True", patched)
+        self.assertIn("ShareInputState=All", patched)
+        self.assertNotIn("ActiveByDefault=False", patched)
+        self.assertNotIn("ShareInputState=No", patched)
+        # Strict idempotency
+        self.assertEqual(patch_fcitx5_config_behavior(patched), patched)
 
 
 if __name__ == "__main__":

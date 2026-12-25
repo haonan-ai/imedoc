@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backup import create_backup
+from .fixer import RIME_ICE_DEFAULT_CUSTOM_YAML
 from .models import SetupPreset, SystemSnapshot
 from .presets import PRESETS, recommend_preset
 
@@ -41,6 +42,7 @@ def build_setup_plan(
     preset_id: str | None = None,
     mirror: str | None = None,
     include_optional: bool = False,
+    all_schemas: bool = False,
 ) -> tuple[SetupPreset, list[SetupStep]]:
     """Build an explicit, auditable list of setup commands without mutating anything."""
     chosen_id = preset_id or recommend_preset(snapshot)[0]
@@ -117,10 +119,27 @@ def build_setup_plan(
                     requires_sudo=False,
                 )
             )
+        # Lock Full Pinyin (rime_ice) as default schema so users don't accidentally land on Double Pinyin
+        default_custom = dest / "default.custom.yaml"
+        needs_custom = (
+            expected_marker == "rime-ice"
+            and not all_schemas
+            and not default_custom.is_file()
+        )
+        if needs_custom:
+            steps.append(
+                SetupStep(
+                    kind="rime-default-custom",
+                    command=("write", str(default_custom)),
+                    description_en=f"Pin Full Pinyin (`rime_ice`) as clean default schema in {default_custom}",
+                    description_zh=f"写入 {default_custom} 锁定「雾凇拼音」全拼为默认方案（隐藏九键/双拼防误切）",
+                    requires_sudo=False,
+                )
+            )
         # Pre-compile Rime dictionaries so user doesn't have to click Deploy manually
         build_dir = dest / "build"
         has_compiled = build_dir.is_dir() and any(p.suffix == ".yaml" for p in build_dir.iterdir())
-        if not has_compiled:
+        if not has_compiled or needs_custom:
             steps.append(
                 SetupStep(
                     kind="rime-deploy",
@@ -191,6 +210,12 @@ def execute_setup_plan(
             # Snapshot user .xinputrc before im-config edits it
             xinputrc = home / ".xinputrc"
             create_backup([xinputrc], tag="setup-im-config", home_dir=home)
+        elif st.kind == "rime-default-custom":
+            target = Path(st.command[1])
+            create_backup([target], tag="setup-rime-schema", home_dir=home)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(RIME_ICE_DEFAULT_CUSTOM_YAML, encoding="utf-8")
+            continue
         elif st.kind == "rime-deploy":
             if shutil.which("rime_deployer") is None:
                 continue

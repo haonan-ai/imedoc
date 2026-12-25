@@ -396,6 +396,26 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME016: Fcitx5 defaults reset every new/switched window back to English keyboard
+    if fw == "fcitx5" and (
+        snapshot.fcitx5_active_by_default is not True
+        or snapshot.fcitx5_share_input_state not in {"All", "Program"}
+    ):
+        findings.append(
+            Finding(
+                code="IME016",
+                severity="INFO",
+                title_en="Fcitx5 resets input to English when switching or reopening apps",
+                title_zh="Fcitx5 当前采用分窗口默认英文模式（切换或重开应用会跳回「键盘 英语」）",
+                detail_en="Fcitx5 defaults to `ActiveByDefault=False` and `ShareInputState=No`, causing Chrome/VS Code/reopened apps to revert to English keyboard instead of staying in your CJK engine.",
+                detail_zh="Fcitx5 默认关闭「默认激活」与「共享输入状态」，会导致从微信切到 Chrome 或关闭重开应用后自动掉回「键盘 英语」。",
+                suggestion_en="Run `imedoc fix` to enable `ActiveByDefault=True` and `ShareInputState=All` in `~/.config/fcitx5/config` (use Left Shift in Rime for fast EN/ZH toggle).",
+                suggestion_zh="运行 `imedoc fix` 自动开启 `ActiveByDefault=True` 与 `ShareInputState=All`（之后留在中州韵内轻按左 Shift 即可像 Windows 一样丝滑切中/英文）。",
+                auto_fixable=True,
+                fix_category="behavior",
+            )
+        )
+
     if not findings:
         findings.append(
             Finding(

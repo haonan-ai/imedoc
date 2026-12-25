@@ -55,6 +55,8 @@ class SystemSnapshot:
     kimpanel_enabled: bool | None = None
     fcitx5_autostart_exists: bool = False
     fcitx5_profile_ims: tuple[str, ...] = ()
+    fcitx5_active_by_default: bool | None = None
+    fcitx5_share_input_state: str = ""
     pam_environment_exists: bool = False
     rime_dirs: dict[str, list[str]] = field(default_factory=dict)  # framework -> files/markers
     installed_apps: list[InstalledApp] = field(default_factory=list)

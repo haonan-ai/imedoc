@@ -2,6 +2,13 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.1.2] - 2026-12-25
+
+### Added
+- **Smooth Windows/macOS-style Fcitx5 behavior (`IME016` + `imedoc fix`)**: Automatically configures `ActiveByDefault=True` and `ShareInputState=All` under `[Behavior]` in `~/.config/fcitx5/config` (losslessly preserving existing hotkeys/sections) so switching between WeChat/Chrome/VS Code or reopening apps no longer bounces back to English keyboard. Opt out anytime with `--no-behavior`.
+- **Clean Full-Pinyin default for `rime-ice`**: `imedoc setup` writes a clean `default.custom.yaml` pinning Full Pinyin (`rime_ice`) by default so new users never accidentally land on Double Pinyin or T9 (pass `--all-schemas` to keep all Double Pinyin schemas).
+- **Live Fcitx5 hot reload**: Automatically triggers `fcitx5-remote -r` when Fcitx5 profile/config changes are applied so behavior updates take effect immediately.
+
 ## [0.1.1] - 2026-12-25
 
 ### Fixed

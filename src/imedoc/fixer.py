@@ -25,6 +25,72 @@ MANAGED_ENV_FILENAME = "60-imedoc.conf"
 
 CJK_FCITX5_IMS = {"rime", "pinyin", "shuangpin", "wbx", "wbpy", "mozc", "anthy", "skk", "hangul", "chewing", "jyutping"}
 
+RIME_ICE_DEFAULT_CUSTOM_YAML = """# Managed by imedoc — keeps Full Pinyin (rime_ice) as the default schema
+# so new users do not accidentally land on Double Pinyin or T9.
+# To enable Double Pinyin schemas, delete this file or add schemas below, then re-deploy Rime.
+patch:
+  schema_list:
+    - schema: rime_ice
+"""
+
+
+def patch_fcitx5_config_behavior(existing: str | None) -> str:
+    """Losslessly set ActiveByDefault=True and ShareInputState=All under [Behavior]."""
+    desired = {
+        "ActiveByDefault": "True",
+        "ShareInputState": "All",
+    }
+    if not existing or not existing.strip():
+        return (
+            "[Behavior]\n"
+            "# Active By Default\n"
+            "ActiveByDefault=True\n"
+            "# Share Input State\n"
+            "ShareInputState=All\n"
+        )
+
+    lines = existing.splitlines()
+    out: list[str] = []
+    in_behavior = False
+    found_behavior = False
+    seen_keys: set[str] = set()
+
+    def _flush_missing() -> None:
+        for k, v in desired.items():
+            if k not in seen_keys:
+                out.append(f"{k}={v}")
+                seen_keys.add(k)
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_behavior:
+                _flush_missing()
+            in_behavior = stripped == "[Behavior]"
+            if in_behavior:
+                found_behavior = True
+            out.append(line)
+            continue
+
+        if in_behavior and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in desired:
+                if k not in seen_keys:
+                    out.append(f"{k}={desired[k]}")
+                    seen_keys.add(k)
+                continue
+        out.append(line)
+
+    if in_behavior:
+        _flush_missing()
+    elif not found_behavior:
+        if out and out[-1].strip():
+            out.append("")
+        out.append("[Behavior]")
+        _flush_missing()
+
+    return "\n".join(out).rstrip("\n") + "\n"
+
 
 def build_fcitx5_profile_content(im_name: str = "rime") -> str:
     return (
@@ -110,6 +176,7 @@ def plan_fixes(
     include_autostart: bool = True,
     include_apps: bool = True,
     include_profile: bool = True,
+    include_behavior: bool = True,
     fcitx5_im_name: str | None = None,
 ) -> list[FileFixAction]:
     """Compute a deterministic, idempotent list of user-local FileFixActions."""
@@ -203,6 +270,27 @@ def plan_fixes(
                 )
             )
 
+    # 2.6 Set smooth Fcitx5 [Behavior] defaults (ActiveByDefault=True, ShareInputState=All)
+    if include_behavior and fw == "fcitx5" and (
+        snapshot.fcitx5_active_by_default is not True
+        or snapshot.fcitx5_share_input_state not in {"All", "Program"}
+    ):
+        cfg_file = home / ".config/fcitx5/config"
+        orig_cfg = cfg_file.read_text(encoding="utf-8", errors="replace") if cfg_file.is_file() else None
+        desired_cfg = patch_fcitx5_config_behavior(orig_cfg)
+        if orig_cfg != desired_cfg:
+            actions.append(
+                FileFixAction(
+                    action_id="behavior:fcitx5-config",
+                    category="behavior",
+                    target_path=cfg_file,
+                    description_en="Enable ActiveByDefault=True & ShareInputState=All in ~/.config/fcitx5/config so apps stay in CJK mode across window switches",
+                    description_zh="在 ~/.config/fcitx5/config 中开启默认激活与全局共享输入状态（切换/重开应用不再跳回英文）",
+                    original_content=orig_cfg,
+                    new_content=desired_cfg,
+                )
+            )
+
     # 3. User-local .desktop overrides for CJK-sensitive desktop apps
     if include_apps:
         user_apps_dir = home / ".local/share/applications"
@@ -274,18 +362,32 @@ def apply_fixes(
 
     written: list[Path] = []
     touched_apps = False
+    touched_fcitx5 = False
     for act in actions:
         act.target_path.parent.mkdir(parents=True, exist_ok=True)
         act.target_path.write_text(act.new_content, encoding="utf-8")
         written.append(act.target_path)
         if act.category == "app":
             touched_apps = True
+        if act.category in {"profile", "behavior"}:
+            touched_fcitx5 = True
 
     if refresh_desktop_db and touched_apps:
         user_apps_dir = home / ".local/share/applications"
         try:
             subprocess.run(
                 ["update-desktop-database", str(user_apps_dir)],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except OSError:
+            pass
+
+    if refresh_desktop_db and touched_fcitx5:
+        try:
+            subprocess.run(
+                ["fcitx5-remote", "-r"],
                 capture_output=True,
                 timeout=5,
                 check=False,

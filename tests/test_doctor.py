@@ -110,6 +110,7 @@ class TestDoctorRules(unittest.TestCase):
                     ".config/environment.d/60-imedoc.conf": "XMODIFIERS=@im=fcitx\nQT_IM_MODULE=fcitx\n",
                     ".config/autostart/fcitx5.desktop": "[Desktop Entry]\nExec=fcitx5 -d\n",
                     ".config/fcitx5/profile": "[Groups/0]\nName=Default\n[Groups/0/Items/0]\nName=keyboard-us\n[Groups/0/Items/1]\nName=rime\n",
+                    ".config/fcitx5/config": "[Behavior]\nActiveByDefault=True\nShareInputState=All\n",
                 },
             )
             rime_dir = home / ".local/share/fcitx5/rime"
@@ -193,6 +194,7 @@ class TestDoctorRules(unittest.TestCase):
             codes = {f.code for f in findings}
             self.assertNotIn("IME014", codes)  # locale-only .pam_environment must NOT warn
             self.assertIn("IME015", codes)     # missing fcitx5 profile MUST warn
+            self.assertIn("IME016", codes)     # default per-window English behavior MUST inform
 
 
 if __name__ == "__main__":

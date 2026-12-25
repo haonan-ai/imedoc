@@ -72,6 +72,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_fix.add_argument("--no-env", action="store_true", help="Skip environment.d / env variable fixes.")
     p_fix.add_argument("--no-autostart", action="store_true", help="Skip Fcitx5 autostart fix.")
+    p_fix.add_argument("--no-behavior", action="store_true", help="Keep Fcitx5 per-window English default instead of ActiveByDefault+ShareInputState.")
     p_fix.add_argument("--no-apps", action="store_true", help="Skip desktop app .desktop override fixes.")
 
     # restore
@@ -93,6 +94,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional GitHub mirror prefix for upstream Rime dicts (e.g. https://ghfast.top).",
     )
     p_set.add_argument("--optional", action="store_true", help="Include optional theme packages.")
+    p_set.add_argument("--all-schemas", action="store_true", help="Keep all rime-ice schemas (T9 & Double Pinyin) instead of pinning Full Pinyin.")
     p_set.add_argument("--dry-run", action="store_true", help="Show full install plan without running commands.")
     p_set.add_argument("--no-fix", action="store_true", help="Skip automatic user-local profile/env/app fixes after setup.")
     p_set.add_argument("-y", "--yes", action="store_true", help="Execute without interactive confirmation prompt.")
@@ -125,6 +127,7 @@ def cmd_fix(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         only_apps=only_apps,
         include_env=not args.no_env,
         include_autostart=not args.no_autostart,
+        include_behavior=not args.no_behavior,
         include_apps=not args.no_apps,
     )
     if not actions:
@@ -175,6 +178,7 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         preset_id=args.preset,
         mirror=args.mirror,
         include_optional=args.optional,
+        all_schemas=args.all_schemas,
     )
     print(render_setup_plan(preset, steps, lang=lang))
     if args.dry_run:

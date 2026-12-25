@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
 ```bash
-sudo apt install ./imedoc_0.1.1_all.deb
+sudo apt install ./imedoc_0.1.2_all.deb
 # 或免安装直接运行：
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -84,7 +84,7 @@ imedoc restore latest
 
 ## 核心特性
 
-- **15 项结构化体检规则（`imedoc doctor [--json]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议提示、Kimpanel 扩展检测、无效 `fcitx5` 环境变量值、Fcitx5 前端包缺失、`librime-plugin-lua` / `librime-plugin-octagram` 漏装、CJK 字体缺失、自启缺失与桌面应用兼容缺口。
+- **16 项结构化体检规则（`imedoc doctor [--json]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议提示、Kimpanel 扩展检测、无效 `fcitx5` 环境变量值、Fcitx5 前端包缺失、`librime-plugin-lua` / `librime-plugin-octagram` 漏装、CJK 字体缺失、自启缺失与桌面应用兼容缺口。
 - **桌面与协议感知的装机预设（`imedoc setup`）**：
   - `gnome-ibus-rime`：**Ubuntu GNOME Wayland 最稳零坑版**（原生 `ibus-rime` + 雾凇拼音，零 Mutter 协议冲突）
   - `fcitx5-rime`：全功能 `Fcitx5` + 雾凇拼音（KDE / Sway / X11 与进阶用户首选）

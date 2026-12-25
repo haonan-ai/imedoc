@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.1.1_all.deb
+sudo apt install ./imedoc_0.1.2_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -84,7 +84,7 @@ imedoc restore latest
 
 ## Core Features
 
-- **15 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
+- **16 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
   Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status, invalid `=fcitx5` env tokens, missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, missing `fonts-noto-cjk`, missing autostart, and broken app launchers.
 - **Desktop & Session-Aware Setup Presets (`imedoc setup`)**:
   - `gnome-ibus-rime` — Native GNOME Wayland stability (`ibus-rime` + `rime-ice`, zero Mutter protocol conflicts)

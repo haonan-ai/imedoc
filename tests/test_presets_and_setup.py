@@ -75,9 +75,14 @@ class TestPresetsAndSetup(unittest.TestCase):
             purge = [s for s in steps if s.kind == "apt" and "purge" in s.command]
             self.assertEqual(len(purge), 1)
             self.assertIn("fcitx-bin", purge[0].command)
-            # Already cloned rime-ice -> must NOT re-clone, but still build because build/ has no yaml
+            # Already cloned rime-ice -> must NOT re-clone, pins Full Pinyin & compiles
             self.assertEqual([s for s in steps if s.kind == "git-clone"], [])
+            self.assertEqual(len([s for s in steps if s.kind == "rime-default-custom"]), 1)
             self.assertEqual(len([s for s in steps if s.kind == "rime-deploy"]), 1)
+
+            # With --all-schemas, must NOT write default.custom.yaml
+            _, steps_all = build_setup_plan(probe.collect(), preset_id="fcitx5-rime", all_schemas=True)
+            self.assertEqual([s for s in steps_all if s.kind == "rime-default-custom"], [])
 
     def test_resolve_git_url(self) -> None:
         url = "https://github.com/amzxyz/rime_wanxiang.git"
