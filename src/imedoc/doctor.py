@@ -11,12 +11,20 @@ from .i18n import t
 from .models import Finding, SystemSnapshot
 from .presets import recommend_preset
 
-FCITX4_PACKAGES = ("fcitx-bin", "fcitx", "fcitx-frontend-gtk3", "sogoupinyin")
+FCITX4_PACKAGES = ("fcitx-bin", "fcitx", "fcitx-frontend-gtk3", "sogoupinyin", "fcitx-sogoupinyin")
 FCITX5_FRONTENDS = (
     "fcitx5-frontend-gtk3",
     "fcitx5-frontend-gtk4",
     "fcitx5-frontend-qt5",
     "fcitx5-frontend-qt6",
+)
+PACMAN_FCITX5_FRONTENDS = ("fcitx5-gtk", "fcitx5-qt")
+CJK_FONT_PACKAGES = (
+    "fonts-noto-cjk",
+    "fonts-noto-cjk-extra",
+    "noto-fonts-cjk",
+    "adobe-source-han-sans-cn-fonts",
+    "wqy-microhei",
 )
 
 
@@ -25,21 +33,28 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     findings: list[Finding] = []
     fw = snapshot.active_framework
 
+    is_pacman = snapshot.pkg_manager == "pacman"
+
     # IME001: Legacy Fcitx4 / Sogou Pinyin installed or residual config
     fcitx4_installed = [p for p in FCITX4_PACKAGES if snapshot.is_installed(p)]
     fcitx4_residual = [p for p in FCITX4_PACKAGES if snapshot.has_residual(p)]
     if fcitx4_installed:
         pkgs_str = ", ".join(fcitx4_installed)
+        rm_cmd = (
+            f"sudo pacman -Rns {' '.join(fcitx4_installed)}"
+            if is_pacman
+            else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+        )
         findings.append(
             Finding(
                 code="IME001",
                 severity="ERROR",
                 title_en=f"Legacy Fcitx 4 / Sogou packages installed ({pkgs_str})",
                 title_zh=f"检测到旧版 Fcitx 4 / 搜狗输入法包（{pkgs_str}）",
-                detail_en="Legacy Fcitx 4 and Sogou Pinyin Linux conflict with Fcitx5/IBus and frequently crash or fail under Wayland on Ubuntu 24.04+.",
-                detail_zh="旧版 Fcitx 4 与搜狗输入法 Linux 版已年久失修，与 Fcitx5/IBus 冲突，在 Ubuntu 24.04+ Wayland 下极易闪退或无法唤起。",
-                suggestion_en=f"Remove legacy packages: `sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove`",
-                suggestion_zh=f"彻底卸载旧版包：`sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove`",
+                detail_en="Legacy Fcitx 4 and Sogou Pinyin Linux conflict with Fcitx5/IBus and frequently crash or fail under Wayland.",
+                detail_zh="旧版 Fcitx 4 与搜狗输入法 Linux 版已年久失修，与 Fcitx5/IBus 冲突，在现代 Wayland 桌面下极易闪退或无法唤起。",
+                suggestion_en=f"Remove legacy packages: `{rm_cmd}`",
+                suggestion_zh=f"彻底卸载旧版包：`{rm_cmd}`",
             )
         )
     elif fcitx4_residual:
@@ -59,6 +74,16 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
 
     # IME002: Dual IME framework conflict (running daemons or im-config mismatch)
     if "fcitx5" in snapshot.running_daemons and "ibus" in snapshot.running_daemons:
+        sug_en = (
+            "Keep only one daemon active, run `imedoc fix`, and log out/in."
+            if is_pacman
+            else "Commit to one framework via `im-config -n fcitx5` (or `im-config -n ibus`) and log out/in."
+        )
+        sug_zh = (
+            "仅保留单一框架守护进程，运行 `imedoc fix` 并注销重新登录。"
+            if is_pacman
+            else "通过 `im-config -n fcitx5`（或 `im-config -n ibus`）明确单一框架并注销重新登录。"
+        )
         findings.append(
             Finding(
                 code="IME002",
@@ -67,11 +92,11 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 title_zh="Fcitx5 与 IBus 守护进程同时运行（框架冲突）",
                 detail_en="Running both `fcitx5` and `ibus-daemon` causes hotkey hijacking, input focus resets, and disappearing candidate boxes.",
                 detail_zh="同时运行 `fcitx5` 与 `ibus-daemon` 会互相抢占键盘焦点，导致快捷键失效或候选框闪烁消失。",
-                suggestion_en="Commit to one framework via `im-config -n fcitx5` (or `im-config -n ibus`) and log out/in.",
-                suggestion_zh="通过 `im-config -n fcitx5`（或 `im-config -n ibus`）明确单一框架并注销重新登录。",
+                suggestion_en=sug_en,
+                suggestion_zh=sug_zh,
             )
         )
-    elif snapshot.is_installed("fcitx5") and snapshot.im_config_active == "ibus":
+    elif not is_pacman and snapshot.is_installed("fcitx5") and snapshot.im_config_active == "ibus":
         findings.append(
             Finding(
                 code="IME002",
@@ -245,8 +270,19 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
         )
 
     # IME008: Missing Fcitx5 toolkit frontend modules
-    if fw == "fcitx5" and not snapshot.is_installed("fcitx5-frontend-all"):
-        missing_fe = [pkg for pkg in FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
+    if fw == "fcitx5":
+        if is_pacman:
+            missing_fe = [pkg for pkg in PACMAN_FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
+            install_hint_en = f"Install frontends: `sudo pacman -S --needed {' '.join(missing_fe)}` (or `fcitx5-im`)."
+            install_hint_zh = f"安装缺失前端：`sudo pacman -S --needed {' '.join(missing_fe)}`（或安装 `fcitx5-im` 组）。"
+        elif not snapshot.is_installed("fcitx5-frontend-all"):
+            missing_fe = [pkg for pkg in FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
+            install_hint_en = f"Install frontends: `sudo apt install {' '.join(missing_fe)}` (or `fcitx5-frontend-all`)."
+            install_hint_zh = f"安装缺失前端：`sudo apt install {' '.join(missing_fe)}`（或直接装 `fcitx5-frontend-all`）。"
+        else:
+            missing_fe = []
+            install_hint_en = ""
+            install_hint_zh = ""
         if missing_fe:
             pkgs_str = ", ".join(missing_fe)
             findings.append(
@@ -255,10 +291,10 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                     severity="ERROR",
                     title_en=f"Missing Fcitx5 toolkit frontend(s): {pkgs_str}",
                     title_zh=f"缺少 Fcitx5 工具包前端模块：{pkgs_str}",
-                    detail_en="Missing GTK3/GTK4/Qt5/Qt6 frontends cause Fcitx5 to silently fail inside apps built with those toolkits.",
+                    detail_en="Missing GTK/Qt frontends cause Fcitx5 to silently fail inside apps built with those toolkits.",
                     detail_zh="缺少对应 GTK/Qt 前端模块会导致该类应用内完全无法呼出 Fcitx5 候选框。",
-                    suggestion_en=f"Install frontends: `sudo apt install {' '.join(missing_fe)}` (or `fcitx5-frontend-all`).",
-                    suggestion_zh=f"安装缺失前端：`sudo apt install {' '.join(missing_fe)}`（或直接装 `fcitx5-frontend-all`）。",
+                    suggestion_en=install_hint_en,
+                    suggestion_zh=install_hint_zh,
                 )
             )
 
@@ -279,45 +315,51 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                     suggestion_zh=f"运行 `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` 一键部署现代词库。",
                 )
             )
-        if ("rime-ice" in markers or "rime-wanxiang" in markers or "lua-scripts" in markers) and not snapshot.is_installed("librime-plugin-lua"):
+        has_lua = snapshot.is_installed("librime-plugin-lua") or snapshot.rime_builtin_lua
+        if ("rime-ice" in markers or "rime-wanxiang" in markers or "lua-scripts" in markers) and not has_lua:
+            lua_cmd = "sudo pacman -S --needed librime" if is_pacman else "sudo apt install librime-plugin-lua"
             findings.append(
                 Finding(
                     code="IME010",
                     severity="ERROR",
-                    title_en="Rime Lua schema detected, but `librime-plugin-lua` is NOT installed",
-                    title_zh="检测到雾凇/万象等 Lua 方案，但未安装 `librime-plugin-lua`",
-                    detail_en="Without `librime-plugin-lua`, Rime silently drops Lua filters/translators (date/time, smart candidate sorting, punctuation helpers) or fails deployment.",
-                    detail_zh="缺少 `librime-plugin-lua` 会导致雾凇/万象拼音的 Lua 滤镜、日期/计算器与词序优化静默失效或部署报错。",
-                    suggestion_en="Install plugin: `sudo apt install librime-plugin-lua` and re-deploy Rime.",
-                    suggestion_zh="安装插件：`sudo apt install librime-plugin-lua`，然后重新部署 Rime。",
+                    title_en="Rime Lua schema detected, but Rime Lua plugin (`librime-lua`) is NOT installed",
+                    title_zh="检测到雾凇/万象等 Lua 方案，但未安装 Rime Lua 插件",
+                    detail_en="Without Rime Lua support, Rime silently drops Lua filters/translators (date/time, smart candidate sorting, punctuation helpers) or fails deployment.",
+                    detail_zh="缺少 Rime Lua 插件会导致雾凇/万象拼音的 Lua 滤镜、日期/计算器与词序优化静默失效或部署报错。",
+                    suggestion_en=f"Install plugin: `{lua_cmd}` and re-deploy Rime.",
+                    suggestion_zh=f"安装插件：`{lua_cmd}`，然后重新部署 Rime。",
                 )
             )
-        if ("rime-wanxiang" in markers or "octagram-model" in markers) and not snapshot.is_installed("librime-plugin-octagram"):
+        has_octa = snapshot.is_installed("librime-plugin-octagram") or snapshot.rime_builtin_octagram
+        if ("rime-wanxiang" in markers or "octagram-model" in markers) and not has_octa:
+            octa_cmd = "sudo pacman -S --needed librime" if is_pacman else "sudo apt install librime-plugin-octagram"
             findings.append(
                 Finding(
                     code="IME010",
                     severity="WARN",
-                    title_en="Rime Wanxiang / grammar model detected, but `librime-plugin-octagram` is missing",
-                    title_zh="检测到万象拼音/语法模型，但未安装 `librime-plugin-octagram`",
-                    detail_en="Grammar-model long-sentence scoring requires `librime-plugin-octagram`.",
-                    detail_zh="万象长句语法模型依赖 `librime-plugin-octagram` 插件才能生效。",
-                    suggestion_en="Install plugin: `sudo apt install librime-plugin-octagram` and re-deploy Rime.",
-                    suggestion_zh="安装插件：`sudo apt install librime-plugin-octagram`，然后重新部署 Rime。",
+                    title_en="Rime Wanxiang / grammar model detected, but Rime Octagram plugin is missing",
+                    title_zh="检测到万象拼音/语法模型，但未安装 Rime Octagram 语法插件",
+                    detail_en="Grammar-model long-sentence scoring requires Rime Octagram support.",
+                    detail_zh="万象长句语法模型依赖 Octagram 插件才能生效。",
+                    suggestion_en=f"Install plugin: `{octa_cmd}` and re-deploy Rime.",
+                    suggestion_zh=f"安装插件：`{octa_cmd}`，然后重新部署 Rime。",
                 )
             )
 
     # IME011: Missing CJK fonts
-    if not snapshot.is_installed("fonts-noto-cjk") and not snapshot.is_installed("fonts-noto-cjk-extra"):
+    if not any(snapshot.is_installed(fp) for fp in CJK_FONT_PACKAGES):
+        font_pkg = "noto-fonts-cjk" if is_pacman else "fonts-noto-cjk"
+        font_cmd = f"sudo pacman -S --needed {font_pkg}" if is_pacman else f"sudo apt install {font_pkg}"
         findings.append(
             Finding(
                 code="IME011",
                 severity="WARN",
-                title_en="CJK system fonts (`fonts-noto-cjk`) not installed",
-                title_zh="未安装 CJK 系统字体包（`fonts-noto-cjk`）",
+                title_en=f"CJK system fonts (`{font_pkg}`) not installed",
+                title_zh=f"未安装 CJK 系统字体包（`{font_pkg}`）",
                 detail_en="Missing CJK fonts can cause candidate popups or apps to render missing glyphs (tofu boxes).",
                 detail_zh="缺少 CJK 字体可能导致候选框或部分桌面软件中的生僻汉字显示为方块乱码。",
-                suggestion_en="Install CJK fonts: `sudo apt install fonts-noto-cjk`",
-                suggestion_zh="安装字体：`sudo apt install fonts-noto-cjk`",
+                suggestion_en=f"Install CJK fonts: `{font_cmd}`",
+                suggestion_zh=f"安装字体：`{font_cmd}`",
             )
         )
 

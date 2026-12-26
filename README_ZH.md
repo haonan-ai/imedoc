@@ -7,7 +7,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](pyproject.toml)
 
-**零依赖的 Linux / Ubuntu 中文（及 CJK）输入法体检诊断、智能一键配置、桌面应用兼容修复与无损回滚工具。**
+**零依赖的 Linux（原生支持 Ubuntu / Debian 及 CachyOS / Arch 系）中文与 CJK 输入法体检诊断、智能一键配置、桌面应用兼容修复与无损回滚工具。**
 
 [English Documentation (README.md)](README.md) · [下载 .deb / .pyz](https://github.com/haonan-ai/imedoc/releases) · [社区讨论区](https://github.com/haonan-ai/imedoc/discussions)
 
@@ -29,7 +29,7 @@
 
 ## 快速开始（≤ 3 步）
 
-> 仅需 **Python 3.10+**（Ubuntu 22.04 / 24.04 / 26.04 全系预装，彻底规避 PEP 668 `pip` 报错）。
+> 仅需 **Python 3.10+**（Ubuntu 22.04 / 24.04 / 26.04、Debian 12+、CachyOS / Arch Linux 均已预装，彻底规避 PEP 668 `pip` 报错）。
 
 ### 1. 安装
 ```bash
@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
 ```bash
-sudo apt install ./imedoc_0.2.2_all.deb
+sudo apt install ./imedoc_0.3.0_all.deb
 # 或免安装直接运行：
 PYTHONPATH=src python3 -m imedoc doctor
 ```

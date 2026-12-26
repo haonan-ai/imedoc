@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- **Native CachyOS & Arch Linux (`pacman`) support across `doctor`, `setup`, `fix`, `tune`, and `restore`** *(thanks to community feedback from `@勤劳的豹子` on Zhihu)*:
+  - Detects Arch-family distributions (`ID=cachyos`, `arch`, `endeavouros`, `manjaro`, `garuda`, `artix`, or `ID_LIKE=arch`) and queries installed packages via `pacman -Q`.
+  - Maps all 6 CJK presets (`fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-pinyin`, `gnome-ibus-rime`, `ja-mozc`, `ko-hangul`) to official Arch/CachyOS `[extra]` packages (`fcitx5`, `fcitx5-configtool`, `fcitx5-gtk`, `fcitx5-qt`, `fcitx5-rime`, `librime`, `noto-fonts-cjk`, etc.) using safe, idempotent `sudo pacman -S --needed --noconfirm` (never runs partial-upgrade `-Sy`, and skips Debian-only `im-config`).
+  - Recognizes Arch's bundled `/usr/lib/rime-plugins/librime-lua.so` & `librime-octagram.so` inside `librime`, `fcitx5-gtk`/`fcitx5-qt` frontends, and `noto-fonts-cjk` / `adobe-source-han-sans-cn-fonts` / `wqy-microhei` without false-positive Debian package warnings.
+
 ## [0.2.2] - 2026-12-25
 
 ### Added

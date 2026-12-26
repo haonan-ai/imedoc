@@ -134,7 +134,7 @@ class SystemProbe:
     def _sys_path(self, rel: str) -> Path:
         return self.root_dir / rel.lstrip("/")
 
-    def _read_os_release(self) -> tuple[str, str, str, str]:
+    def _read_os_release(self) -> tuple[str, str, str, str, str]:
         path = self._sys_path("/etc/os-release")
         data: dict[str, str] = {}
         if path.is_file():
@@ -144,15 +144,33 @@ class SystemProbe:
                     data[k.strip()] = _strip_quotes(v)
         return (
             data.get("ID", "unknown").lower(),
+            data.get("ID_LIKE", "").lower(),
             data.get("PRETTY_NAME", data.get("NAME", "Unknown Linux")),
             data.get("VERSION_ID", ""),
             data.get("VERSION_CODENAME", ""),
         )
 
-    def _detect_packages(self) -> dict[str, PackageStatus]:
-        rc, out = self.run_cmd(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n"])
+    def _detect_packages(self, prefer_pacman: bool = False) -> dict[str, PackageStatus]:
         pkgs: dict[str, PackageStatus] = {}
+        tokens = ("fcitx", "ibus", "rime", "sogou", "mozc", "hangul", "im-config", "noto", "cjk", "kimpanel")
+        if prefer_pacman:
+            rc, out = self.run_cmd(["pacman", "-Q"])
+            if rc == 0:
+                for line in out.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and any(tok in parts[0] for tok in tokens):
+                        pkgs[parts[0]] = PackageStatus(name=parts[0], state="ii", version=parts[1])
+                return pkgs
+
+        rc, out = self.run_cmd(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n"])
         if rc != 0:
+            # Fallback to pacman if dpkg-query is absent
+            rc_pac, out_pac = self.run_cmd(["pacman", "-Q"])
+            if rc_pac == 0:
+                for line in out_pac.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and any(tok in parts[0] for tok in tokens):
+                        pkgs[parts[0]] = PackageStatus(name=parts[0], state="ii", version=parts[1])
             return pkgs
         for line in out.splitlines():
             parts = line.split("\t")
@@ -161,10 +179,7 @@ class SystemProbe:
             status = parts[0].strip()[:2]
             name = parts[1].strip()
             version = parts[2].strip() if len(parts) > 2 else ""
-            if any(
-                tok in name
-                for tok in ("fcitx", "ibus", "rime", "sogou", "mozc", "hangul", "im-config", "noto-cjk", "kimpanel")
-            ):
+            if any(tok in name for tok in tokens):
                 pkgs[name] = PackageStatus(name=name, state=status, version=version)
         return pkgs
 
@@ -389,12 +404,14 @@ class SystemProbe:
                         return "x11"
             except OSError:
                 pass
-        if desktop == "gnome" and os_id in {"ubuntu", "debian", "fedora"}:
+        if desktop == "gnome" and os_id in {"ubuntu", "debian", "fedora", "arch", "cachyos", "endeavouros", "manjaro"}:
+            return "wayland"
+        if desktop == "kde" and os_id in {"cachyos", "arch", "endeavouros", "manjaro", "fedora"}:
             return "wayland"
         return None
 
     def collect(self) -> SystemSnapshot:
-        os_id, os_name, os_version, os_codename = self._read_os_release()
+        os_id, os_id_like, os_name, os_version, os_codename = self._read_os_release()
         raw_desktop = self.env.get("XDG_CURRENT_DESKTOP") or self.env.get("DESKTOP_SESSION") or ""
         desktop = normalize_desktop(self.desktop_override or raw_desktop)
         session = (self.session_override or self.env.get("XDG_SESSION_TYPE") or "").lower()
@@ -406,8 +423,10 @@ class SystemProbe:
             else:
                 session = "unknown"
 
-        # If running from SSH/TTY on an Ubuntu desktop machine, infer desktop & session cleanly
-        pkgs = self._detect_packages()
+        is_arch_family = os_id in {"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"} or (
+            "arch" in os_id_like.split()
+        )
+        pkgs = self._detect_packages(prefer_pacman=is_arch_family)
         if desktop == "unknown":
             if self._sys_path("/usr/bin/gnome-shell").exists():
                 desktop = "gnome"
@@ -418,18 +437,25 @@ class SystemProbe:
             if inferred:
                 session = inferred
 
-        im_active, im_auto = self._detect_im_config()
+        im_active, im_auto = ("", "") if is_arch_family else self._detect_im_config()
         kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
         gnome_input_sources = self._detect_gnome_input_sources() if desktop == "gnome" else ()
         pam_env = (self.home_dir / ".pam_environment").is_file()
+        rime_builtin_lua = self._sys_path("/usr/lib/rime-plugins/librime-lua.so").is_file() or (
+            is_arch_family and "librime" in pkgs
+        )
+        rime_builtin_octagram = self._sys_path("/usr/lib/rime-plugins/librime-octagram.so").is_file() or (
+            is_arch_family and "librime" in pkgs
+        )
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
 
         return SystemSnapshot(
             os_id=os_id,
+            os_id_like=os_id_like,
             os_name=os_name,
             os_version=os_version,
             os_codename=os_codename,
@@ -452,6 +478,8 @@ class SystemProbe:
             gnome_input_sources=gnome_input_sources,
             pam_environment_exists=pam_env,
             rime_dirs=self._detect_rime_dirs(),
+            rime_builtin_lua=rime_builtin_lua,
+            rime_builtin_octagram=rime_builtin_octagram,
             installed_apps=self._detect_installed_apps(),
             home_dir=self.home_dir,
         )

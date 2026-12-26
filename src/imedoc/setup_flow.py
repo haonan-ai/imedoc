@@ -68,59 +68,76 @@ def build_setup_plan(
 
     preset = PRESETS[chosen_id]
     steps: list[SetupStep] = []
+    is_pacman = snapshot.pkg_manager == "pacman"
 
-    # 0. Clean residual legacy fcitx4 config packages (`rc` state) if present
-    legacy_residual = [p for p in ("fcitx-bin", "fcitx") if snapshot.has_residual(p)]
-    if legacy_residual:
-        steps.append(
-            SetupStep(
-                kind="apt",
-                command=("sudo", "apt-get", "purge", "-y", *legacy_residual),
-                description_en=f"Purge residual legacy Fcitx 4 config package(s): {', '.join(legacy_residual)}",
-                description_zh=f"清理旧版 Fcitx 4 残留配置包：{', '.join(legacy_residual)}",
-                requires_sudo=True,
+    if is_pacman:
+        pkgs = list(preset.pacman_packages or preset.apt_packages)
+        if include_optional:
+            pkgs.extend(preset.optional_pacman_packages)
+        missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
+        if missing_pkgs:
+            steps.append(
+                SetupStep(
+                    kind="pacman",
+                    command=("sudo", "pacman", "-S", "--needed", "--noconfirm", *missing_pkgs),
+                    description_en=f"Install required Arch/CachyOS IME packages via pacman: {', '.join(missing_pkgs)}",
+                    description_zh=f"通过 pacman 安装 Arch/CachyOS 所需输入法软件包：{', '.join(missing_pkgs)}",
+                    requires_sudo=True,
+                )
             )
-        )
+    else:
+        # 0. Clean residual legacy fcitx4 config packages (`rc` state) if present
+        legacy_residual = [p for p in ("fcitx-bin", "fcitx") if snapshot.has_residual(p)]
+        if legacy_residual:
+            steps.append(
+                SetupStep(
+                    kind="apt",
+                    command=("sudo", "apt-get", "purge", "-y", *legacy_residual),
+                    description_en=f"Purge residual legacy Fcitx 4 config package(s): {', '.join(legacy_residual)}",
+                    description_zh=f"清理旧版 Fcitx 4 残留配置包：{', '.join(legacy_residual)}",
+                    requires_sudo=True,
+                )
+            )
 
-    pkgs = list(preset.apt_packages)
-    if include_optional:
-        pkgs.extend(preset.optional_apt_packages)
-    if with_grammar and "librime-plugin-octagram" not in pkgs:
-        pkgs.append("librime-plugin-octagram")
+        pkgs = list(preset.apt_packages)
+        if include_optional:
+            pkgs.extend(preset.optional_apt_packages)
+        if with_grammar and "librime-plugin-octagram" not in pkgs:
+            pkgs.append("librime-plugin-octagram")
 
-    # Filter out already-installed apt packages to keep the command minimal
-    missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
-    if missing_pkgs:
-        steps.append(
-            SetupStep(
-                kind="apt",
-                command=("sudo", "apt-get", "update"),
-                description_en="Refresh Ubuntu/Debian APT package index",
-                description_zh="刷新 Ubuntu/Debian APT 软件源索引",
-                requires_sudo=True,
+        # Filter out already-installed apt packages to keep the command minimal
+        missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
+        if missing_pkgs:
+            steps.append(
+                SetupStep(
+                    kind="apt",
+                    command=("sudo", "apt-get", "update"),
+                    description_en="Refresh Ubuntu/Debian APT package index",
+                    description_zh="刷新 Ubuntu/Debian APT 软件源索引",
+                    requires_sudo=True,
+                )
             )
-        )
-        steps.append(
-            SetupStep(
-                kind="apt",
-                command=("sudo", "apt-get", "install", "-y", *missing_pkgs),
-                description_en=f"Install required IME packages: {', '.join(missing_pkgs)}",
-                description_zh=f"安装所需输入法软件包：{', '.join(missing_pkgs)}",
-                requires_sudo=True,
+            steps.append(
+                SetupStep(
+                    kind="apt",
+                    command=("sudo", "apt-get", "install", "-y", *missing_pkgs),
+                    description_en=f"Install required IME packages: {', '.join(missing_pkgs)}",
+                    description_zh=f"安装所需输入法软件包：{', '.join(missing_pkgs)}",
+                    requires_sudo=True,
+                )
             )
-        )
 
-    # Switch im-config framework
-    if snapshot.im_config_active != preset.framework:
-        steps.append(
-            SetupStep(
-                kind="im-config",
-                command=("im-config", "-n", preset.framework),
-                description_en=f"Set active desktop input framework to `{preset.framework}`",
-                description_zh=f"将系统输入法框架切换为 `{preset.framework}`",
-                requires_sudo=False,
+        # Switch im-config framework (Debian/Ubuntu only)
+        if snapshot.im_config_active != preset.framework:
+            steps.append(
+                SetupStep(
+                    kind="im-config",
+                    command=("im-config", "-n", preset.framework),
+                    description_en=f"Set active desktop input framework to `{preset.framework}`",
+                    description_zh=f"将系统输入法框架切换为 `{preset.framework}`",
+                    requires_sudo=False,
+                )
             )
-        )
 
     # Upstream open-source Rime dictionary/schema cloning (never bundled in imedoc!)
     existing_markers = set(snapshot.rime_dirs.get(preset.framework, []))

@@ -35,9 +35,13 @@ class InstalledApp:
     is_snap: bool = False
 
 
+ARCH_FAMILY_IDS = frozenset({"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"})
+
+
 @dataclass
 class SystemSnapshot:
-    os_id: str = "unknown"          # ubuntu, debian, fedora, arch, ...
+    os_id: str = "unknown"          # ubuntu, debian, cachyos, arch, fedora, ...
+    os_id_like: str = ""            # e.g. "arch", "debian"
     os_name: str = "Unknown Linux"
     os_version: str = ""
     os_codename: str = ""
@@ -60,8 +64,18 @@ class SystemSnapshot:
     gnome_input_sources: tuple[tuple[str, str], ...] = ()
     pam_environment_exists: bool = False
     rime_dirs: dict[str, list[str]] = field(default_factory=dict)  # framework -> files/markers
+    rime_builtin_lua: bool = False
+    rime_builtin_octagram: bool = False
     installed_apps: list[InstalledApp] = field(default_factory=list)
     home_dir: Path = field(default_factory=Path.home)
+
+    @property
+    def pkg_manager(self) -> str:
+        """Return 'pacman' for Arch/CachyOS derivatives, otherwise 'apt'."""
+        like_tokens = set(self.os_id_like.lower().split())
+        if self.os_id.lower() in ARCH_FAMILY_IDS or (like_tokens & ARCH_FAMILY_IDS):
+            return "pacman"
+        return "apt"
 
     @property
     def active_framework(self) -> str:
@@ -93,6 +107,8 @@ class SystemSnapshot:
     def to_dict(self) -> dict[str, Any]:
         return {
             "os_id": self.os_id,
+            "os_id_like": self.os_id_like,
+            "pkg_manager": self.pkg_manager,
             "os_name": self.os_name,
             "os_version": self.os_version,
             "os_codename": self.os_codename,
@@ -182,8 +198,10 @@ class SetupPreset:
     framework: str               # "ibus" or "fcitx5"
     language_group: str          # "zh", "ja", "ko"
     apt_packages: tuple[str, ...]
+    pacman_packages: tuple[str, ...] = ()
     fcitx5_im_name: str = ""     # e.g. "rime", "pinyin", "mozc", "hangul"
     optional_apt_packages: tuple[str, ...] = ()
+    optional_pacman_packages: tuple[str, ...] = ()
     upstream_sources: tuple[UpstreamSource, ...] = ()
     post_notes_en: tuple[str, ...] = ()
     post_notes_zh: tuple[str, ...] = ()

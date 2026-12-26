@@ -7,7 +7,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](https://pypi.org/project/imedoc/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](https://pypi.org/project/imedoc/)
 
-**Zero-dependency Linux/Ubuntu CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
+**Zero-dependency Linux (Ubuntu/Debian & CachyOS/Arch) CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
 
 [中文文档 (README_ZH.md)](https://github.com/haonan-ai/imedoc/blob/main/README_ZH.md) · [PyPI](https://pypi.org/project/imedoc/) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions)
 
@@ -29,7 +29,7 @@ Modern open-source Chinese/Japanese/Korean (CJK) input engines on Linux (`Fcitx5
 
 ## QuickStart (≤ 3 steps)
 
-> Requires **Python 3.10+** (pre-installed on Ubuntu 22.04 / 24.04 / 26.04, zero external pip packages needed).
+> Requires **Python 3.10+** (pre-installed on Ubuntu 22.04 / 24.04 / 26.04, Debian 12+, CachyOS, and Arch Linux; zero external pip packages needed).
 
 ### 1. Install
 ```bash
@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.2.2_all.deb
+sudo apt install ./imedoc_0.3.0_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
