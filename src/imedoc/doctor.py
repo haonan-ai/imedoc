@@ -1,4 +1,4 @@
-"""Structured 19-rule Linux IME health diagnostic engine."""
+"""Structured 20-rule Linux IME health diagnostic engine."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ CJK_FONT_PACKAGES = (
 
 
 def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
-    """Evaluate all 19 diagnostic rules against a SystemSnapshot."""
+    """Evaluate all 20 diagnostic rules against a SystemSnapshot."""
     findings: list[Finding] = []
     fw = snapshot.active_framework
 
@@ -317,8 +317,27 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
-    # IME007: Missing Fcitx5 XDG autostart on Ubuntu 24.04+
-    if fw == "fcitx5" and not snapshot.fcitx5_autostart_exists:
+    # IME007: Missing Fcitx5 autostart (aware of KDE Wayland KWin launcher & Hyprland exec-once)
+    kde_kwin_launches_fcitx5 = (
+        snapshot.desktop == "kde"
+        and snapshot.session_type == "wayland"
+        and "fcitx5" in snapshot.kde_wayland_im.lower()
+    )
+    if fw == "fcitx5" and snapshot.desktop == "hyprland":
+        if snapshot.hyprland_conf_exists and not snapshot.hyprland_has_fcitx5_exec:
+            findings.append(
+                Finding(
+                    code="IME007",
+                    severity="WARN",
+                    title_en="Hyprland config (`~/.config/hypr/hyprland.conf`) has no `exec-once = fcitx5` entry",
+                    title_zh="Hyprland 配置（`~/.config/hypr/hyprland.conf`）中未配置 `exec-once = fcitx5` 自启",
+                    detail_en="Hyprland does not execute `~/.config/autostart/*.desktop` by default; Fcitx5 will not auto-start unless launched via `exec-once`.",
+                    detail_zh="Hyprland 默认不会执行 `~/.config/autostart/*.desktop`，必须写入 `exec-once = fcitx5 -d` 才能开机拉起输入法。",
+                    suggestion_en="Add `exec-once = fcitx5 -d` to `~/.config/hypr/hyprland.conf` and reload Hyprland.",
+                    suggestion_zh="在 `~/.config/hypr/hyprland.conf` 中添加 `exec-once = fcitx5 -d` 并重载 Hyprland。",
+                )
+            )
+    elif fw == "fcitx5" and not snapshot.fcitx5_autostart_exists and not kde_kwin_launches_fcitx5:
         findings.append(
             Finding(
                 code="IME007",
@@ -667,6 +686,33 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                         suggestion_zh=sug_zh,
                     )
                 )
+
+    # IME020: KDE Plasma Wayland requires KWin Virtual Keyboard (`~/.config/kwinrc` [Wayland] InputMethod)
+    if (
+        snapshot.desktop == "kde"
+        and snapshot.session_type == "wayland"
+        and fw == "fcitx5"
+        and snapshot.kde_kwinrc_exists
+        and "fcitx5" not in snapshot.kde_wayland_im.lower()
+    ):
+        findings.append(
+            Finding(
+                code="IME020",
+                severity="WARN",
+                title_en="KDE Plasma Wayland Virtual Keyboard is not set to Fcitx 5 in `~/.config/kwinrc`",
+                title_zh="KDE Plasma Wayland 虚拟键盘未在 `~/.config/kwinrc` 中设为 Fcitx 5",
+                detail_en=(
+                    "On KDE Plasma 5/6 Wayland, KWin must launch Fcitx5 natively via Virtual Keyboard (`[Wayland] InputMethod[$e]=/usr/share/applications/fcitx5-wayland-launcher.desktop` or `org.fcitx.Fcitx5.desktop`). "
+                    "Starting `fcitx5 -d` manually without Virtual Keyboard breaks native Wayland text-input and triggers Fcitx5 startup warnings."
+                ),
+                detail_zh=(
+                    "在 KDE Plasma 5/6 Wayland 下，必须由 KWin 通过「虚拟键盘」原生拉起 Fcitx5（写入 `~/.config/kwinrc` 的 `[Wayland] InputMethod[$e]`）；"
+                    "未选择时原生 Wayland 应用无法输入中文，且 Fcitx5 会反复弹出 Wayland 警告。"
+                ),
+                suggestion_en="Open System Settings -> Keyboard -> Virtual Keyboard -> select `Fcitx 5` and click Apply.",
+                suggestion_zh="打开 系统设置 -> 键盘 -> 虚拟键盘 -> 勾选 `Fcitx 5` 并点击应用（无需手动放 autostart）。",
+            )
+        )
 
     if not findings:
         findings.append(

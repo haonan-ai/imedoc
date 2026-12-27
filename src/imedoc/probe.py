@@ -369,6 +369,47 @@ class SystemProbe:
                     occurrences.extend(parse_flatpak_override_file(fp))
         return occurrences
 
+    def _detect_kde_wayland_im(self) -> tuple[bool, str]:
+        kwinrc = self.home_dir / ".config/kwinrc"
+        if not kwinrc.is_file():
+            return False, ""
+        in_wayland = False
+        im_val = ""
+        try:
+            text = kwinrc.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return True, ""
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("#", ";")):
+                continue
+            if stripped.startswith("[") and stripped.endswith("]"):
+                in_wayland = stripped == "[Wayland]"
+                continue
+            if in_wayland and "=" in stripped:
+                k, v = stripped.split("=", 1)
+                base_k = k.split("[", 1)[0].strip()
+                if base_k == "InputMethod":
+                    im_val = v.strip()
+        return True, im_val
+
+    def _detect_hyprland_fcitx5(self) -> tuple[bool, bool]:
+        hconf = self.home_dir / ".config/hypr/hyprland.conf"
+        if not hconf.is_file():
+            return False, False
+        try:
+            text = hconf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return True, False
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            low = stripped.lower()
+            if low.startswith(("exec-once", "exec")) and "fcitx5" in low:
+                return True, True
+        return True, False
+
     def _detect_bottles(self) -> list[BottleInfo]:
         roots = [
             (self.home_dir / ".var/app/com.usebottles.bottles/data/bottles/bottles", True),
@@ -577,6 +618,8 @@ class SystemProbe:
         )
         kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
+        kde_kwinrc_exists, kde_wayland_im = self._detect_kde_wayland_im()
+        hyprland_conf_exists, hyprland_has_fcitx5_exec = self._detect_hyprland_fcitx5()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
         gnome_input_sources = self._detect_gnome_input_sources() if desktop == "gnome" else ()
@@ -615,6 +658,10 @@ class SystemProbe:
             kimpanel_installed=kimpanel_installed,
             kimpanel_enabled=kimpanel_enabled,
             fcitx5_autostart_exists=autostart,
+            kde_kwinrc_exists=kde_kwinrc_exists,
+            kde_wayland_im=kde_wayland_im,
+            hyprland_conf_exists=hyprland_conf_exists,
+            hyprland_has_fcitx5_exec=hyprland_has_fcitx5_exec,
             fcitx5_profile_ims=fcitx5_profile_ims,
             fcitx5_active_by_default=fcitx5_active_by_default,
             fcitx5_share_input_state=fcitx5_share_input_state,

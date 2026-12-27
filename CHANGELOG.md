@@ -2,6 +2,15 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.7.0] - 2026-12-27
+
+### Added
+- **KDE Plasma 5/6 Wayland Virtual Keyboard diagnostics (`IME020`)**:
+  - Reads `~/.config/kwinrc` (`[Wayland] InputMethod[$e]`) on KDE Wayland sessions and warns when `Fcitx 5` is not selected in System Settings -> Keyboard -> Virtual Keyboard (the #1 cause of broken native Wayland IME on Arch/CachyOS/Fedora/openSUSE KDE Plasma 6).
+  - Suppresses redundant XDG `~/.config/autostart/fcitx5.desktop` warnings (`IME007`) when KWin already launches Fcitx5 natively.
+- **Hyprland Wayland `exec-once` autostart detection (`IME007`)**:
+  - Inspects `~/.config/hypr/hyprland.conf` for `exec-once = fcitx5` instead of suggesting XDG `~/.config/autostart/` (which Hyprland ignores by default).
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

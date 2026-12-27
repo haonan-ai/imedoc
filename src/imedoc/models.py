@@ -68,6 +68,10 @@ class SystemSnapshot:
     kimpanel_installed: bool = False
     kimpanel_enabled: bool | None = None
     fcitx5_autostart_exists: bool = False
+    kde_kwinrc_exists: bool = False
+    kde_wayland_im: str = ""
+    hyprland_conf_exists: bool = False
+    hyprland_has_fcitx5_exec: bool = False
     fcitx5_profile_ims: tuple[str, ...] = ()
     fcitx5_active_by_default: bool | None = None
     fcitx5_share_input_state: str = ""
@@ -139,6 +143,10 @@ class SystemSnapshot:
             "kimpanel_installed": self.kimpanel_installed,
             "kimpanel_enabled": self.kimpanel_enabled,
             "fcitx5_autostart_exists": self.fcitx5_autostart_exists,
+            "kde_kwinrc_exists": self.kde_kwinrc_exists,
+            "kde_wayland_im": self.kde_wayland_im,
+            "hyprland_conf_exists": self.hyprland_conf_exists,
+            "hyprland_has_fcitx5_exec": self.hyprland_has_fcitx5_exec,
             "gnome_input_sources": [list(pair) for pair in self.gnome_input_sources],
             "installed_apps": [
                 {
