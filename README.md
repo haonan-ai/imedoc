@@ -9,7 +9,7 @@
 
 **Zero-dependency Linux (Ubuntu/Debian `apt`, CachyOS/Arch `pacman`, and Fedora/RPM `dnf`) CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
 
-[中文文档 (README_ZH.md)](https://github.com/haonan-ai/imedoc/blob/main/README_ZH.md) · [PyPI](https://pypi.org/project/imedoc/) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions)
+[中文文档 (README_ZH.md)](https://github.com/haonan-ai/imedoc/blob/main/README_ZH.md) · [PyPI](https://pypi.org/project/imedoc/) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions) · [Companion: `crispdesk` (HiDPI & CJK Font Doctor)](https://github.com/haonan-ai/crispdesk)
 
 ![imedoc terminal workflow demo](https://raw.githubusercontent.com/haonan-ai/imedoc/main/assets/demo.svg)
 
