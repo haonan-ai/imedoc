@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.4.0] - 2026-12-27
+
+### Added
+- **Native Fedora Workstation & RPM-family (`dnf` / `rpm`) support**, completing full coverage across the three major Linux desktop families (**Debian/Ubuntu `apt`**, **Arch/CachyOS `pacman`**, and **Fedora/RHEL/Nobara/Bazzite `dnf`**):
+  - Detects RPM-family distributions (`ID=fedora`, `rhel`, `centos`, `rocky`, `almalinux`, `nobara`, `bazzite`, `ultramarine`, or `ID_LIKE=fedora|rhel`) and queries installed packages via `rpm -qa`.
+  - Maps all 6 CJK presets to official Fedora RPM packages (`fcitx5`, `fcitx5-configtool`, `fcitx5-gtk`, `fcitx5-qt`, `fcitx5-rime`, `fcitx5-autostart`, `librime-lua`, `google-noto-sans-cjk-fonts`, etc.) using `sudo dnf install -y` while skipping Debian-only `im-config`.
+  - Recognizes Fedora's `/usr/lib64/rime-plugins/librime-lua.so`, split `fcitx5-gtk3`/`fcitx5-gtk4` & `fcitx5-qt5`/`fcitx5-qt6` frontends, and both static & variable CJK font packages (`google-noto-sans-cjk-fonts` / `google-noto-sans-cjk-vf-fonts`) with zero false positives.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

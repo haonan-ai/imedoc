@@ -150,28 +150,54 @@ class SystemProbe:
             data.get("VERSION_CODENAME", ""),
         )
 
-    def _detect_packages(self, prefer_pacman: bool = False) -> dict[str, PackageStatus]:
+    def _detect_packages(self, prefer_pkg_manager: str = "apt") -> dict[str, PackageStatus]:
         pkgs: dict[str, PackageStatus] = {}
-        tokens = ("fcitx", "ibus", "rime", "sogou", "mozc", "hangul", "im-config", "noto", "cjk", "kimpanel")
-        if prefer_pacman:
+        tokens = (
+            "fcitx",
+            "ibus",
+            "rime",
+            "sogou",
+            "mozc",
+            "hangul",
+            "im-config",
+            "imsettings",
+            "noto",
+            "cjk",
+            "kimpanel",
+        )
+
+        def _query_pacman() -> dict[str, PackageStatus]:
+            out_pkgs: dict[str, PackageStatus] = {}
             rc, out = self.run_cmd(["pacman", "-Q"])
             if rc == 0:
                 for line in out.splitlines():
                     parts = line.strip().split()
                     if len(parts) >= 2 and any(tok in parts[0] for tok in tokens):
-                        pkgs[parts[0]] = PackageStatus(name=parts[0], state="ii", version=parts[1])
-                return pkgs
+                        out_pkgs[parts[0]] = PackageStatus(name=parts[0], state="ii", version=parts[1])
+            return out_pkgs
+
+        def _query_rpm() -> dict[str, PackageStatus]:
+            out_pkgs: dict[str, PackageStatus] = {}
+            rc, out = self.run_cmd(["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\n"])
+            if rc == 0:
+                for line in out.splitlines():
+                    parts = line.strip().split("\t")
+                    if len(parts) >= 2 and any(tok in parts[0].lower() for tok in tokens):
+                        out_pkgs[parts[0]] = PackageStatus(name=parts[0], state="ii", version=parts[1])
+            return out_pkgs
+
+        if prefer_pkg_manager == "pacman":
+            pac = _query_pacman()
+            if pac:
+                return pac
+        elif prefer_pkg_manager == "dnf":
+            rpm = _query_rpm()
+            if rpm:
+                return rpm
 
         rc, out = self.run_cmd(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n"])
         if rc != 0:
-            # Fallback to pacman if dpkg-query is absent
-            rc_pac, out_pac = self.run_cmd(["pacman", "-Q"])
-            if rc_pac == 0:
-                for line in out_pac.splitlines():
-                    parts = line.strip().split()
-                    if len(parts) >= 2 and any(tok in parts[0] for tok in tokens):
-                        pkgs[parts[0]] = PackageStatus(name=parts[0], state="ii", version=parts[1])
-            return pkgs
+            return _query_pacman() or _query_rpm()
         for line in out.splitlines():
             parts = line.split("\t")
             if len(parts) < 2:
@@ -423,10 +449,22 @@ class SystemProbe:
             else:
                 session = "unknown"
 
+        like_tokens = set(os_id_like.split())
         is_arch_family = os_id in {"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"} or (
-            "arch" in os_id_like.split()
+            "arch" in like_tokens
         )
-        pkgs = self._detect_packages(prefer_pacman=is_arch_family)
+        is_rpm_family = os_id in {
+            "fedora",
+            "rhel",
+            "centos",
+            "rocky",
+            "almalinux",
+            "nobara",
+            "bazzite",
+            "ultramarine",
+        } or bool(like_tokens & {"fedora", "rhel"})
+        prefer_pm = "pacman" if is_arch_family else ("dnf" if is_rpm_family else "apt")
+        pkgs = self._detect_packages(prefer_pkg_manager=prefer_pm)
         if desktop == "unknown":
             if self._sys_path("/usr/bin/gnome-shell").exists():
                 desktop = "gnome"
@@ -437,18 +475,24 @@ class SystemProbe:
             if inferred:
                 session = inferred
 
-        im_active, im_auto = ("", "") if is_arch_family else self._detect_im_config()
+        im_active, im_auto = ("", "") if (is_arch_family or is_rpm_family) else self._detect_im_config()
         kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
         gnome_input_sources = self._detect_gnome_input_sources() if desktop == "gnome" else ()
         pam_env = (self.home_dir / ".pam_environment").is_file()
-        rime_builtin_lua = self._sys_path("/usr/lib/rime-plugins/librime-lua.so").is_file() or (
-            is_arch_family and "librime" in pkgs
+        rime_builtin_lua = (
+            self._sys_path("/usr/lib/rime-plugins/librime-lua.so").is_file()
+            or self._sys_path("/usr/lib64/rime-plugins/librime-lua.so").is_file()
+            or (is_arch_family and "librime" in pkgs)
+            or (is_rpm_family and "librime-lua" in pkgs)
         )
-        rime_builtin_octagram = self._sys_path("/usr/lib/rime-plugins/librime-octagram.so").is_file() or (
-            is_arch_family and "librime" in pkgs
+        rime_builtin_octagram = (
+            self._sys_path("/usr/lib/rime-plugins/librime-octagram.so").is_file()
+            or self._sys_path("/usr/lib64/rime-plugins/librime-octagram.so").is_file()
+            or (is_arch_family and "librime" in pkgs)
+            or (is_rpm_family and "librime-octagram" in pkgs)
         )
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}

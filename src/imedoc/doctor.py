@@ -19,10 +19,17 @@ FCITX5_FRONTENDS = (
     "fcitx5-frontend-qt6",
 )
 PACMAN_FCITX5_FRONTENDS = ("fcitx5-gtk", "fcitx5-qt")
+DNF_FCITX5_FRONTEND_GROUPS = (
+    ("fcitx5-gtk", ("fcitx5-gtk", "fcitx5-gtk3", "fcitx5-gtk4")),
+    ("fcitx5-qt", ("fcitx5-qt", "fcitx5-qt5", "fcitx5-qt6")),
+)
 CJK_FONT_PACKAGES = (
     "fonts-noto-cjk",
     "fonts-noto-cjk-extra",
     "noto-fonts-cjk",
+    "google-noto-sans-cjk-fonts",
+    "google-noto-sans-cjk-vf-fonts",
+    "google-noto-sans-cjk-sc-fonts",
     "adobe-source-han-sans-cn-fonts",
     "wqy-microhei",
 )
@@ -34,6 +41,8 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     fw = snapshot.active_framework
 
     is_pacman = snapshot.pkg_manager == "pacman"
+    is_dnf = snapshot.pkg_manager == "dnf"
+    no_im_config = is_pacman or is_dnf
 
     # IME001: Legacy Fcitx4 / Sogou Pinyin installed or residual config
     fcitx4_installed = [p for p in FCITX4_PACKAGES if snapshot.is_installed(p)]
@@ -43,7 +52,11 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
         rm_cmd = (
             f"sudo pacman -Rns {' '.join(fcitx4_installed)}"
             if is_pacman
-            else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+            else (
+                f"sudo dnf remove {' '.join(fcitx4_installed)}"
+                if is_dnf
+                else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+            )
         )
         findings.append(
             Finding(
@@ -76,12 +89,12 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     if "fcitx5" in snapshot.running_daemons and "ibus" in snapshot.running_daemons:
         sug_en = (
             "Keep only one daemon active, run `imedoc fix`, and log out/in."
-            if is_pacman
+            if no_im_config
             else "Commit to one framework via `im-config -n fcitx5` (or `im-config -n ibus`) and log out/in."
         )
         sug_zh = (
             "仅保留单一框架守护进程，运行 `imedoc fix` 并注销重新登录。"
-            if is_pacman
+            if no_im_config
             else "通过 `im-config -n fcitx5`（或 `im-config -n ibus`）明确单一框架并注销重新登录。"
         )
         findings.append(
@@ -96,7 +109,7 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 suggestion_zh=sug_zh,
             )
         )
-    elif not is_pacman and snapshot.is_installed("fcitx5") and snapshot.im_config_active == "ibus":
+    elif not no_im_config and snapshot.is_installed("fcitx5") and snapshot.im_config_active == "ibus":
         findings.append(
             Finding(
                 code="IME002",
@@ -275,6 +288,14 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             missing_fe = [pkg for pkg in PACMAN_FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
             install_hint_en = f"Install frontends: `sudo pacman -S --needed {' '.join(missing_fe)}` (or `fcitx5-im`)."
             install_hint_zh = f"安装缺失前端：`sudo pacman -S --needed {' '.join(missing_fe)}`（或安装 `fcitx5-im` 组）。"
+        elif is_dnf:
+            missing_fe = [
+                canonical
+                for canonical, group in DNF_FCITX5_FRONTEND_GROUPS
+                if not any(snapshot.is_installed(p) for p in group)
+            ]
+            install_hint_en = f"Install frontends: `sudo dnf install {' '.join(missing_fe)}`."
+            install_hint_zh = f"安装缺失前端：`sudo dnf install {' '.join(missing_fe)}`。"
         elif not snapshot.is_installed("fcitx5-frontend-all"):
             missing_fe = [pkg for pkg in FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
             install_hint_en = f"Install frontends: `sudo apt install {' '.join(missing_fe)}` (or `fcitx5-frontend-all`)."
@@ -315,9 +336,13 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                     suggestion_zh=f"运行 `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` 一键部署现代词库。",
                 )
             )
-        has_lua = snapshot.is_installed("librime-plugin-lua") or snapshot.rime_builtin_lua
+        has_lua = snapshot.is_installed("librime-plugin-lua") or snapshot.is_installed("librime-lua") or snapshot.rime_builtin_lua
         if ("rime-ice" in markers or "rime-wanxiang" in markers or "lua-scripts" in markers) and not has_lua:
-            lua_cmd = "sudo pacman -S --needed librime" if is_pacman else "sudo apt install librime-plugin-lua"
+            lua_cmd = (
+                "sudo pacman -S --needed librime"
+                if is_pacman
+                else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-lua")
+            )
             findings.append(
                 Finding(
                     code="IME010",
@@ -330,9 +355,13 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                     suggestion_zh=f"安装插件：`{lua_cmd}`，然后重新部署 Rime。",
                 )
             )
-        has_octa = snapshot.is_installed("librime-plugin-octagram") or snapshot.rime_builtin_octagram
+        has_octa = snapshot.is_installed("librime-plugin-octagram") or snapshot.is_installed("librime-octagram") or snapshot.rime_builtin_octagram
         if ("rime-wanxiang" in markers or "octagram-model" in markers) and not has_octa:
-            octa_cmd = "sudo pacman -S --needed librime" if is_pacman else "sudo apt install librime-plugin-octagram"
+            octa_cmd = (
+                "sudo pacman -S --needed librime"
+                if is_pacman
+                else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-octagram")
+            )
             findings.append(
                 Finding(
                     code="IME010",
@@ -348,8 +377,12 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
 
     # IME011: Missing CJK fonts
     if not any(snapshot.is_installed(fp) for fp in CJK_FONT_PACKAGES):
-        font_pkg = "noto-fonts-cjk" if is_pacman else "fonts-noto-cjk"
-        font_cmd = f"sudo pacman -S --needed {font_pkg}" if is_pacman else f"sudo apt install {font_pkg}"
+        font_pkg = "noto-fonts-cjk" if is_pacman else ("google-noto-sans-cjk-fonts" if is_dnf else "fonts-noto-cjk")
+        font_cmd = (
+            f"sudo pacman -S --needed {font_pkg}"
+            if is_pacman
+            else (f"sudo dnf install {font_pkg}" if is_dnf else f"sudo apt install {font_pkg}")
+        )
         findings.append(
             Finding(
                 code="IME011",

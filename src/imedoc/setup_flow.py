@@ -68,9 +68,9 @@ def build_setup_plan(
 
     preset = PRESETS[chosen_id]
     steps: list[SetupStep] = []
-    is_pacman = snapshot.pkg_manager == "pacman"
+    pm = snapshot.pkg_manager
 
-    if is_pacman:
+    if pm == "pacman":
         pkgs = list(preset.pacman_packages or preset.apt_packages)
         if include_optional:
             pkgs.extend(preset.optional_pacman_packages)
@@ -82,6 +82,21 @@ def build_setup_plan(
                     command=("sudo", "pacman", "-S", "--needed", "--noconfirm", *missing_pkgs),
                     description_en=f"Install required Arch/CachyOS IME packages via pacman: {', '.join(missing_pkgs)}",
                     description_zh=f"通过 pacman 安装 Arch/CachyOS 所需输入法软件包：{', '.join(missing_pkgs)}",
+                    requires_sudo=True,
+                )
+            )
+    elif pm == "dnf":
+        pkgs = list(preset.dnf_packages or preset.apt_packages)
+        if include_optional:
+            pkgs.extend(preset.optional_dnf_packages)
+        missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
+        if missing_pkgs:
+            steps.append(
+                SetupStep(
+                    kind="dnf",
+                    command=("sudo", "dnf", "install", "-y", *missing_pkgs),
+                    description_en=f"Install required Fedora/RPM IME packages via dnf: {', '.join(missing_pkgs)}",
+                    description_zh=f"通过 dnf 安装 Fedora/RPM 所需输入法软件包：{', '.join(missing_pkgs)}",
                     requires_sudo=True,
                 )
             )

@@ -36,6 +36,7 @@ class InstalledApp:
 
 
 ARCH_FAMILY_IDS = frozenset({"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"})
+RPM_FAMILY_IDS = frozenset({"fedora", "rhel", "centos", "rocky", "almalinux", "nobara", "bazzite", "ultramarine"})
 
 
 @dataclass
@@ -71,10 +72,13 @@ class SystemSnapshot:
 
     @property
     def pkg_manager(self) -> str:
-        """Return 'pacman' for Arch/CachyOS derivatives, otherwise 'apt'."""
+        """Return 'pacman' for Arch/CachyOS, 'dnf' for Fedora/RHEL derivatives, otherwise 'apt'."""
         like_tokens = set(self.os_id_like.lower().split())
-        if self.os_id.lower() in ARCH_FAMILY_IDS or (like_tokens & ARCH_FAMILY_IDS):
+        os_low = self.os_id.lower()
+        if os_low in ARCH_FAMILY_IDS or (like_tokens & ARCH_FAMILY_IDS):
             return "pacman"
+        if os_low in RPM_FAMILY_IDS or (like_tokens & RPM_FAMILY_IDS):
+            return "dnf"
         return "apt"
 
     @property
@@ -199,9 +203,11 @@ class SetupPreset:
     language_group: str          # "zh", "ja", "ko"
     apt_packages: tuple[str, ...]
     pacman_packages: tuple[str, ...] = ()
+    dnf_packages: tuple[str, ...] = ()
     fcitx5_im_name: str = ""     # e.g. "rime", "pinyin", "mozc", "hangul"
     optional_apt_packages: tuple[str, ...] = ()
     optional_pacman_packages: tuple[str, ...] = ()
+    optional_dnf_packages: tuple[str, ...] = ()
     upstream_sources: tuple[UpstreamSource, ...] = ()
     post_notes_en: tuple[str, ...] = ()
     post_notes_zh: tuple[str, ...] = ()
