@@ -130,6 +130,13 @@ imedoc restore latest
 
 ---
 
+## Linux 桌面装机第一天姊妹工具（三件套）
+
+- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — 零依赖 Linux 高分屏分数缩放发糊与中文字体渲染体检修复工具（20 条规则 + 离线 1px 清晰度验真卡 + SHA-256 回滚）；
+- **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — 零依赖 Windows + Linux 双系统与笔记本休眠只读体检工具（14 条规则：8 小时时间差、NTFS 快速启动锁盘、BitLocker、GRUB/`systemd-boot`、蓝牙重配对、`s2idle` 合盖发烫）+ 安全 Windows `.reg` 生成器。
+
+---
+
 ## 开源协议与合规说明
 
 - **`imedoc` 本体采用 [MIT License](LICENSE) 开源。**

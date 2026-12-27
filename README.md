@@ -143,6 +143,13 @@ Hit a desktop app, Wayland compositor, or Linux distro that `imedoc` doesn't cov
 
 ---
 
+## Linux Desktop Day-1 Companion Tools
+
+- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — Zero-dependency Linux HiDPI fractional scaling & CJK font rendering doctor (20 rules, offline sharpness check card, SHA-256 rollback).
+- **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — Zero-dependency Windows + Linux dual-boot & laptop sleep/wake health doctor (14 rules: 8h clock drift, NTFS Fast Startup lock, BitLocker, GRUB/`systemd-boot`, Bluetooth re-pair, `s2idle`) + safe Windows `.reg` generator.
+
+---
+
 ## License & Upstream Transparency
 
 - **`imedoc` itself is licensed under the [MIT License](https://github.com/haonan-ai/imedoc/blob/main/LICENSE).**
