@@ -23,6 +23,14 @@ class EnvVarOccurrence:
 
 
 @dataclass(frozen=True)
+class BottleInfo:
+    name: str
+    path: Path
+    is_flatpak: bool = True
+    env_vars: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class InstalledApp:
     app_id: str          # canonical id e.g. "vscode", "chrome", "wechat", "wps"
     display_name: str
@@ -69,6 +77,7 @@ class SystemSnapshot:
     rime_builtin_lua: bool = False
     rime_builtin_octagram: bool = False
     installed_apps: list[InstalledApp] = field(default_factory=list)
+    bottles: list[BottleInfo] = field(default_factory=list)
     home_dir: Path = field(default_factory=Path.home)
 
     @property
@@ -142,6 +151,15 @@ class SystemSnapshot:
                     "is_snap": a.is_snap,
                 }
                 for a in self.installed_apps
+            ],
+            "bottles": [
+                {
+                    "name": b.name,
+                    "path": str(b.path),
+                    "is_flatpak": b.is_flatpak,
+                    "env_vars": dict(b.env_vars),
+                }
+                for b in self.bottles
             ],
         }
 

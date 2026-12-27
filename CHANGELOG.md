@@ -2,6 +2,20 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.6.0] - 2026-12-27
+
+### Added
+- **Modern plural IM variable & Flatpak override diagnostics (`IME006`)**:
+  - Scans `QT_IM_MODULES` / `GTK_IM_MODULES` across shell profiles, `environment.d`, and `~/.local/share/flatpak/overrides/*` (`[Environment]`).
+  - Catches and auto-sanitizes invalid `fcitx5` tokens inside plural fallback lists (`QT_IM_MODULES="wayland;fcitx5"` -> `wayland;fcitx`) and Flatpak overrides.
+  - Warns when users mistakenly set plural `GTK_IM_MODULES` (silently ignored by GTK 3/4, which only reads singular `GTK_IM_MODULE`) or use `:` / `,` instead of `;` in Qt 6.7+'s `QT_IM_MODULES`.
+- **Bottles / Wine container CJK IME passthrough diagnostics (`IME019`)**:
+  - Zero-dependency scanner for Flatpak (`~/.var/app/com.usebottles.bottles/data/bottles/bottles/*/bottle.yml`) and native (`~/.local/share/bottles/bottles/*/bottle.yml`) Bottles prefixes.
+  - Detects invalid `fcitx5` tokens inside Bottle environment variables and warns when Bottles lack `XMODIFIERS=@im=fcitx` (or `@im=ibus`) passthrough, giving exact `flatpak override --user` fixes.
+
+### Fixed
+- **openSUSE `SystemProbe.collect()` direct `zypper`/`rpm` routing**: Resolved an edge case where openSUSE systems could still probe `dpkg-query`/`im-config` before falling back to `rpm`, and enabled direct `librime-lua`/`librime-octagram` detection on openSUSE.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

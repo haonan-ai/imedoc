@@ -1,4 +1,4 @@
-"""Structured 18-rule Linux IME health diagnostic engine."""
+"""Structured 19-rule Linux IME health diagnostic engine."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ CJK_FONT_PACKAGES = (
 
 
 def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
-    """Evaluate all 18 diagnostic rules against a SystemSnapshot."""
+    """Evaluate all 19 diagnostic rules against a SystemSnapshot."""
     findings: list[Finding] = []
     fw = snapshot.active_framework
 
@@ -189,7 +189,7 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     # IME006: Environment variable traps
     bad_fcitx5_token = [
         o for o in snapshot.env_occurrences
-        if o.key in {"GTK_IM_MODULE", "QT_IM_MODULE", "XMODIFIERS"}
+        if o.key in {"GTK_IM_MODULE", "GTK_IM_MODULES", "QT_IM_MODULE", "QT_IM_MODULES", "XMODIFIERS"}
         and ("fcitx5" in o.value)
     ]
     if bad_fcitx5_token:
@@ -200,12 +200,59 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 severity="ERROR",
                 title_en="Invalid `fcitx5` value in IM environment variable(s) (must be `fcitx`)",
                 title_zh="环境变量中误填了 `fcitx5`（必须写为 `fcitx`）",
-                detail_en=f"Found: {locs}. Qt5/GTK/WPS/WeChat only recognize `fcitx` (and `@im=fcitx`), NOT `fcitx5`.",
-                detail_zh=f"检测到：{locs}。Qt5/GTK/WPS/微信等只识别 `fcitx` 与 `@im=fcitx`，写成 `fcitx5` 会导致无法唤出输入法。",
+                detail_en=f"Found: {locs}. Qt/GTK/WPS/WeChat/Flatpak only recognize `fcitx` (and `@im=fcitx`), NOT `fcitx5`.",
+                detail_zh=f"检测到：{locs}。Qt/GTK/WPS/微信/Flatpak 只识别 `fcitx` 与 `@im=fcitx`，写成 `fcitx5` 会导致无法唤出输入法。",
                 suggestion_en="Run `imedoc fix` to write clean user-level environment.d config and replace invalid `fcitx5` tokens.",
                 suggestion_zh="运行 `imedoc fix` 修正环境变量为标准 `fcitx`。",
                 auto_fixable=True,
                 fix_category="env",
+            )
+        )
+
+    # Silent typo: GTK_IM_MODULES (plural) is ignored by GTK 3/4 (only singular GTK_IM_MODULE exists)
+    gtk_plural = [o for o in snapshot.env_occurrences if o.key == "GTK_IM_MODULES"]
+    if not gtk_plural and "GTK_IM_MODULES" in snapshot.process_env:
+        gtk_plural_srcs = "process env"
+    elif gtk_plural:
+        gtk_plural_srcs = ", ".join(f"{o.key}={o.value} ({o.source})" for o in gtk_plural)
+    else:
+        gtk_plural_srcs = ""
+    if gtk_plural_srcs:
+        findings.append(
+            Finding(
+                code="IME006",
+                severity="WARN",
+                title_en="Plural `GTK_IM_MODULES` is ignored by GTK 3/4 (only singular `GTK_IM_MODULE` exists)",
+                title_zh="检测到复数变量 `GTK_IM_MODULES`（GTK 3/4 仅识别单数 `GTK_IM_MODULE`，复数写法会被静默忽略）",
+                detail_en=f"Found: {gtk_plural_srcs}. Unlike Qt 6.7+'s `QT_IM_MODULES`, GTK 3/4 only reads singular `GTK_IM_MODULE` (a single module name).",
+                detail_zh=f"检测到：{gtk_plural_srcs}。与 Qt 6.7+ 的 `QT_IM_MODULES` 不同，GTK 3/4 仅读取单数 `GTK_IM_MODULE`（且仅接受单个模块名）。",
+                suggestion_en="Replace `GTK_IM_MODULES` with `GTK_IM_MODULE=fcitx` (or leave unset on native Wayland compositors).",
+                suggestion_zh="请将 `GTK_IM_MODULES` 改为 `GTK_IM_MODULE=fcitx`（原生 Wayland 合成器下建议直接不设）。",
+            )
+        )
+
+    # Qt 6.7+ QT_IM_MODULES uses ';' semicolon separator (':' or ',' breaks fallback parsing)
+    bad_qt_plural_sep = [
+        o for o in snapshot.env_occurrences
+        if o.key == "QT_IM_MODULES" and (":" in o.value or "," in o.value)
+    ]
+    if not bad_qt_plural_sep and any(ch in snapshot.process_env.get("QT_IM_MODULES", "") for ch in (":", ",")):
+        bad_qt_sep_desc = f"QT_IM_MODULES={snapshot.process_env['QT_IM_MODULES']} (process env)"
+    elif bad_qt_plural_sep:
+        bad_qt_sep_desc = ", ".join(f"{o.key}={o.value} ({o.source})" for o in bad_qt_plural_sep)
+    else:
+        bad_qt_sep_desc = ""
+    if bad_qt_sep_desc:
+        findings.append(
+            Finding(
+                code="IME006",
+                severity="WARN",
+                title_en="`QT_IM_MODULES` uses invalid separator (Qt 6.7+ requires `;`, not `:` or `,`)",
+                title_zh="`QT_IM_MODULES` 分隔符有误（Qt 6.7+ 必须使用分号 `;`，不能用 `:` 或 `,`）",
+                detail_en=f"Found: {bad_qt_sep_desc}. Qt 6.7+ splits `QT_IM_MODULES` on `;` (for example `QT_IM_MODULES=\"wayland;fcitx;ibus\"`).",
+                detail_zh=f"检测到：{bad_qt_sep_desc}。Qt 6.7+ 按分号 `;` 拆分回退列表（正确示例：`QT_IM_MODULES=\"wayland;fcitx;ibus\"`）。",
+                suggestion_en='Use semicolon syntax like `QT_IM_MODULES="wayland;fcitx;ibus"` (quoted in shell profiles).',
+                suggestion_zh='改为分号语法，例如 `QT_IM_MODULES="wayland;fcitx;ibus"`（在 shell 配置中请加引号）。',
             )
         )
 
@@ -555,6 +602,71 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 fix_category="gnome-sources",
             )
         )
+
+    # IME019: Bottles / Wine container CJK IME passthrough
+    if snapshot.bottles and fw in {"fcitx5", "ibus"}:
+        im_tok = "fcitx" if fw == "fcitx5" else "ibus"
+        expected_xmod = f"@im={im_tok}"
+        bad_token_bottles = [
+            b.name
+            for b in snapshot.bottles
+            if any("fcitx5" in v for k, v in b.env_vars.items() if k in {"XMODIFIERS", "GTK_IM_MODULE", "QT_IM_MODULE", "QT_IM_MODULES"})
+        ]
+        if bad_token_bottles:
+            joined = ", ".join(bad_token_bottles)
+            findings.append(
+                Finding(
+                    code="IME019",
+                    severity="ERROR",
+                    title_en=f"Bottles container(s) use invalid `fcitx5` env token: {joined}",
+                    title_zh=f"Bottles 容器环境变量误填了 `fcitx5`：{joined}",
+                    detail_en="Wine / Bottles XIM input requires `XMODIFIERS=@im=fcitx` (never `@im=fcitx5` or `GTK_IM_MODULE=fcitx5`).",
+                    detail_zh="Wine / Bottles 通过 XIM 连接输入法，必须写成 `XMODIFIERS=@im=fcitx`（不能写 `fcitx5`）。",
+                    suggestion_en="In Bottles -> Settings -> Environment Variables, change `fcitx5` to `fcitx` (`XMODIFIERS=@im=fcitx`).",
+                    suggestion_zh="在 Bottles -> 设置 -> 环境变量中将 `fcitx5` 改为 `fcitx`（`XMODIFIERS=@im=fcitx`）。",
+                )
+            )
+        else:
+            has_flatpak_bottles_xmod = any(
+                o.key == "XMODIFIERS"
+                and expected_xmod in o.value
+                and (
+                    o.source.endswith("/flatpak/overrides/global")
+                    or o.source.endswith("/flatpak/overrides/com.usebottles.bottles")
+                )
+                for o in snapshot.env_occurrences
+            )
+            missing_bottles = [
+                b
+                for b in snapshot.bottles
+                if expected_xmod not in b.env_vars.get("XMODIFIERS", "")
+                and not (b.is_flatpak and has_flatpak_bottles_xmod)
+            ]
+            if missing_bottles:
+                joined = ", ".join(b.name for b in missing_bottles)
+                any_flatpak = any(b.is_flatpak for b in missing_bottles)
+                sug_en = (
+                    f"Run `flatpak override --user --env=XMODIFIERS={expected_xmod} com.usebottles.bottles` (or set `XMODIFIERS={expected_xmod}` in each Bottle's Environment Variables)."
+                    if any_flatpak
+                    else f"Set `XMODIFIERS={expected_xmod}` in each Bottle's Settings -> Environment Variables."
+                )
+                sug_zh = (
+                    f"运行 `flatpak override --user --env=XMODIFIERS={expected_xmod} com.usebottles.bottles`（或在对应 Bottle 的「设置 -> 环境变量」中添加 `XMODIFIERS={expected_xmod}`）。"
+                    if any_flatpak
+                    else f"在对应 Bottle 的「设置 -> 环境变量」中添加 `XMODIFIERS={expected_xmod}`。"
+                )
+                findings.append(
+                    Finding(
+                        code="IME019",
+                        severity="WARN",
+                        title_en=f"Bottles container(s) lack `XMODIFIERS={expected_xmod}` IME passthrough: {joined}",
+                        title_zh=f"Bottles 容器未透传 `XMODIFIERS={expected_xmod}`：{joined}",
+                        detail_en="Flatpak/Wine sandboxes often drop or ignore host IME variables, preventing Windows apps inside Bottles from invoking CJK input.",
+                        detail_zh="Flatpak / Wine 沙箱常丢弃或屏蔽宿主机输入法变量，导致 Bottles 内运行的 Windows 软件无法打中文。",
+                        suggestion_en=sug_en,
+                        suggestion_zh=sug_zh,
+                    )
+                )
 
     if not findings:
         findings.append(

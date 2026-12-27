@@ -11,11 +11,22 @@ from pathlib import Path
 
 from .apps import match_app_rule
 from .desktop import extract_exec_lines
-from .models import EnvVarOccurrence, InstalledApp, PackageStatus, SystemSnapshot
+from .models import (
+    ARCH_FAMILY_IDS,
+    RPM_FAMILY_IDS,
+    SUSE_FAMILY_IDS,
+    BottleInfo,
+    EnvVarOccurrence,
+    InstalledApp,
+    PackageStatus,
+    SystemSnapshot,
+)
 
 IME_ENV_KEYS = {
     "GTK_IM_MODULE",
+    "GTK_IM_MODULES",
     "QT_IM_MODULE",
+    "QT_IM_MODULES",
     "XMODIFIERS",
     "SDL_IM_MODULE",
     "GLFW_IM_MODULE",
@@ -94,6 +105,75 @@ def parse_env_file(path: Path) -> list[EnvVarOccurrence]:
             cleaned = _strip_quotes(raw_val)
             out.append(EnvVarOccurrence(key=key, value=cleaned, source=str(path), line_number=lineno))
     return out
+
+
+def parse_flatpak_override_file(path: Path) -> list[EnvVarOccurrence]:
+    """Parse IME variables under [Environment] in a Flatpak override file."""
+    if not path.is_file():
+        return []
+    out: list[EnvVarOccurrence] = []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    in_env = False
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", ";")):
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_env = stripped == "[Environment]"
+            continue
+        if not in_env or "=" not in stripped:
+            continue
+        key, raw_val = stripped.split("=", 1)
+        key = key.strip()
+        if key in IME_ENV_KEYS:
+            out.append(EnvVarOccurrence(key=key, value=_strip_quotes(raw_val), source=str(path), line_number=lineno))
+    return out
+
+
+def parse_bottle_yml_env(path: Path) -> tuple[str, dict[str, str]]:
+    """Zero-dependency extractor for bottle Name and Environment_Variables in bottle.yml."""
+    if not path.is_file():
+        return path.parent.name, {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return path.parent.name, {}
+    bottle_name = path.parent.name
+    env_vars: dict[str, str] = {}
+    in_env_block = False
+    block_indent: int | None = None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        if indent == 0:
+            if stripped.startswith("Name:"):
+                val = _strip_quotes(stripped.split(":", 1)[1])
+                if val:
+                    bottle_name = val
+            in_env_block = stripped.startswith("Environment_Variables:")
+            block_indent = None
+            # Handle inline empty dict `Environment_Variables: {}`
+            if in_env_block and stripped.split(":", 1)[1].strip() in {"{}", "null", "~"}:
+                in_env_block = False
+            continue
+        if in_env_block:
+            if block_indent is None:
+                block_indent = indent
+            if indent < block_indent:
+                in_env_block = False
+                continue
+            if ":" in stripped:
+                k, v = stripped.split(":", 1)
+                k = _strip_quotes(k)
+                v = _strip_quotes(v)
+                if k:
+                    env_vars[k] = v
+    return bottle_name, env_vars
 
 
 def _is_hidden_desktop_entry(content: str) -> bool:
@@ -282,7 +362,26 @@ class SystemProbe:
         occurrences: list[EnvVarOccurrence] = []
         for path in candidates:
             occurrences.extend(parse_env_file(path))
+        flatpak_overrides = self.home_dir / ".local/share/flatpak/overrides"
+        if flatpak_overrides.is_dir():
+            for fp in sorted(flatpak_overrides.iterdir()):
+                if fp.is_file():
+                    occurrences.extend(parse_flatpak_override_file(fp))
         return occurrences
+
+    def _detect_bottles(self) -> list[BottleInfo]:
+        roots = [
+            (self.home_dir / ".var/app/com.usebottles.bottles/data/bottles/bottles", True),
+            (self.home_dir / ".local/share/bottles/bottles", False),
+        ]
+        bottles: list[BottleInfo] = []
+        for root, is_flatpak in roots:
+            if not root.is_dir():
+                continue
+            for yml in sorted(root.glob("*/bottle.yml")):
+                name, env_vars = parse_bottle_yml_env(yml)
+                bottles.append(BottleInfo(name=name, path=yml, is_flatpak=is_flatpak, env_vars=env_vars))
+        return bottles
 
     def _detect_kimpanel(self) -> tuple[bool, bool | None]:
         ext_paths = [
@@ -450,20 +549,18 @@ class SystemProbe:
                 session = "unknown"
 
         like_tokens = set(os_id_like.split())
-        is_arch_family = os_id in {"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"} or (
-            "arch" in like_tokens
+        is_arch_family = os_id in ARCH_FAMILY_IDS or bool(like_tokens & ARCH_FAMILY_IDS)
+        is_suse_family = (
+            os_id in SUSE_FAMILY_IDS
+            or bool(like_tokens & SUSE_FAMILY_IDS)
+            or os_id.startswith("opensuse")
         )
-        is_rpm_family = os_id in {
-            "fedora",
-            "rhel",
-            "centos",
-            "rocky",
-            "almalinux",
-            "nobara",
-            "bazzite",
-            "ultramarine",
-        } or bool(like_tokens & {"fedora", "rhel"})
-        prefer_pm = "pacman" if is_arch_family else ("dnf" if is_rpm_family else "apt")
+        is_rpm_family = (not is_suse_family) and (os_id in RPM_FAMILY_IDS or bool(like_tokens & RPM_FAMILY_IDS))
+        prefer_pm = (
+            "pacman"
+            if is_arch_family
+            else ("zypper" if is_suse_family else ("dnf" if is_rpm_family else "apt"))
+        )
         pkgs = self._detect_packages(prefer_pkg_manager=prefer_pm)
         if desktop == "unknown":
             if self._sys_path("/usr/bin/gnome-shell").exists():
@@ -475,7 +572,9 @@ class SystemProbe:
             if inferred:
                 session = inferred
 
-        im_active, im_auto = ("", "") if (is_arch_family or is_rpm_family) else self._detect_im_config()
+        im_active, im_auto = (
+            ("", "") if (is_arch_family or is_rpm_family or is_suse_family) else self._detect_im_config()
+        )
         kimpanel_installed, kimpanel_enabled = self._detect_kimpanel()
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
@@ -486,13 +585,13 @@ class SystemProbe:
             self._sys_path("/usr/lib/rime-plugins/librime-lua.so").is_file()
             or self._sys_path("/usr/lib64/rime-plugins/librime-lua.so").is_file()
             or (is_arch_family and "librime" in pkgs)
-            or (is_rpm_family and "librime-lua" in pkgs)
+            or ((is_rpm_family or is_suse_family) and "librime-lua" in pkgs)
         )
         rime_builtin_octagram = (
             self._sys_path("/usr/lib/rime-plugins/librime-octagram.so").is_file()
             or self._sys_path("/usr/lib64/rime-plugins/librime-octagram.so").is_file()
             or (is_arch_family and "librime" in pkgs)
-            or (is_rpm_family and "librime-octagram" in pkgs)
+            or ((is_rpm_family or is_suse_family) and "librime-octagram" in pkgs)
         )
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
@@ -525,5 +624,6 @@ class SystemProbe:
             rime_builtin_lua=rime_builtin_lua,
             rime_builtin_octagram=rime_builtin_octagram,
             installed_apps=self._detect_installed_apps(),
+            bottles=self._detect_bottles(),
             home_dir=self.home_dir,
         )

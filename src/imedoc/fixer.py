@@ -185,6 +185,12 @@ def _sanitize_fcitx5_token_in_file(content: str) -> str:
         content,
         flags=re.MULTILINE,
     )
+    content = re.sub(
+        r"^(\s*(?:export\s+)?(?:GTK_IM_MODULES|QT_IM_MODULES)\s*=\s*[^\n]*?)\bfcitx5\b",
+        r"\1fcitx",
+        content,
+        flags=re.MULTILINE,
+    )
     return content
 
 
