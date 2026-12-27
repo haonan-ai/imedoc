@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.5.0] - 2026-12-27
+
+### Added
+- **Native openSUSE Tumbleweed / Leap / Slowroll (`zypper` / `rpm`) support**, completing full coverage across all four major Linux desktop families (**Debian/Ubuntu `apt`**, **Arch/CachyOS `pacman`**, **Fedora/RHEL `dnf`**, and **openSUSE `zypper`**):
+  - Detects `opensuse*` / `sles` / `suse` distributions, queries installed packages via `rpm -qa`, and maps all 6 CJK presets to official openSUSE packages (`fcitx5`, `fcitx5-configtool`, `fcitx5-gtk`, `fcitx5-qt`, `fcitx5-rime`, `librime-lua`, `google-noto-sans-cjk-fonts`, etc.) using `sudo zypper install -y`.
+  - Tailors `IME001`, `IME008`, `IME010`, and `IME011` install/removal hints directly to `zypper`.
+- **`imedoc doctor --markdown` (`--md`)**: Emits a clean GitHub-Flavored Markdown table ready to paste into GitHub Issues or Linux community troubleshooting posts.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

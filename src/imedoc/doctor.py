@@ -42,7 +42,8 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
 
     is_pacman = snapshot.pkg_manager == "pacman"
     is_dnf = snapshot.pkg_manager == "dnf"
-    no_im_config = is_pacman or is_dnf
+    is_zypper = snapshot.pkg_manager == "zypper"
+    no_im_config = is_pacman or is_dnf or is_zypper
 
     # IME001: Legacy Fcitx4 / Sogou Pinyin installed or residual config
     fcitx4_installed = [p for p in FCITX4_PACKAGES if snapshot.is_installed(p)]
@@ -55,7 +56,11 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             else (
                 f"sudo dnf remove {' '.join(fcitx4_installed)}"
                 if is_dnf
-                else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+                else (
+                    f"sudo zypper remove {' '.join(fcitx4_installed)}"
+                    if is_zypper
+                    else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+                )
             )
         )
         findings.append(
@@ -288,14 +293,15 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             missing_fe = [pkg for pkg in PACMAN_FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
             install_hint_en = f"Install frontends: `sudo pacman -S --needed {' '.join(missing_fe)}` (or `fcitx5-im`)."
             install_hint_zh = f"安装缺失前端：`sudo pacman -S --needed {' '.join(missing_fe)}`（或安装 `fcitx5-im` 组）。"
-        elif is_dnf:
+        elif is_dnf or is_zypper:
             missing_fe = [
                 canonical
                 for canonical, group in DNF_FCITX5_FRONTEND_GROUPS
                 if not any(snapshot.is_installed(p) for p in group)
             ]
-            install_hint_en = f"Install frontends: `sudo dnf install {' '.join(missing_fe)}`."
-            install_hint_zh = f"安装缺失前端：`sudo dnf install {' '.join(missing_fe)}`。"
+            pm_inst = "zypper install" if is_zypper else "dnf install"
+            install_hint_en = f"Install frontends: `sudo {pm_inst} {' '.join(missing_fe)}`."
+            install_hint_zh = f"安装缺失前端：`sudo {pm_inst} {' '.join(missing_fe)}`。"
         elif not snapshot.is_installed("fcitx5-frontend-all"):
             missing_fe = [pkg for pkg in FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
             install_hint_en = f"Install frontends: `sudo apt install {' '.join(missing_fe)}` (or `fcitx5-frontend-all`)."
@@ -341,7 +347,11 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             lua_cmd = (
                 "sudo pacman -S --needed librime"
                 if is_pacman
-                else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-lua")
+                else (
+                    "sudo zypper install librime-lua"
+                    if is_zypper
+                    else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-lua")
+                )
             )
             findings.append(
                 Finding(
@@ -360,7 +370,11 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             octa_cmd = (
                 "sudo pacman -S --needed librime"
                 if is_pacman
-                else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-octagram")
+                else (
+                    "sudo zypper install librime-lua"
+                    if is_zypper
+                    else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-octagram")
+                )
             )
             findings.append(
                 Finding(
@@ -377,11 +391,15 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
 
     # IME011: Missing CJK fonts
     if not any(snapshot.is_installed(fp) for fp in CJK_FONT_PACKAGES):
-        font_pkg = "noto-fonts-cjk" if is_pacman else ("google-noto-sans-cjk-fonts" if is_dnf else "fonts-noto-cjk")
+        font_pkg = "noto-fonts-cjk" if is_pacman else ("google-noto-sans-cjk-fonts" if (is_dnf or is_zypper) else "fonts-noto-cjk")
         font_cmd = (
             f"sudo pacman -S --needed {font_pkg}"
             if is_pacman
-            else (f"sudo dnf install {font_pkg}" if is_dnf else f"sudo apt install {font_pkg}")
+            else (
+                f"sudo zypper install {font_pkg}"
+                if is_zypper
+                else (f"sudo dnf install {font_pkg}" if is_dnf else f"sudo apt install {font_pkg}")
+            )
         )
         findings.append(
             Finding(
@@ -620,4 +638,31 @@ def render_doctor_report(
         lines.append(t("next_run_fix", lang))
     elif counts["errors"] == 0 and counts["warnings"] == 0:
         lines.append(t("all_healthy", lang))
+    return "\n".join(lines)
+
+
+def render_doctor_markdown(
+    snapshot: SystemSnapshot,
+    findings: list[Finding],
+    *,
+    lang: str = "en",
+) -> str:
+    """Render a clean GitHub Issue / forum-ready Markdown diagnostic table."""
+    rec_id, _, _ = recommend_preset(snapshot)
+    header = "## imedoc Linux 输入法体检报告" if lang == "zh" else "## imedoc Linux CJK IME Health Report"
+    lines = [
+        header,
+        "",
+        f"- **OS**: `{snapshot.os_name}` (`{snapshot.pkg_manager}`, `{snapshot.arch}`)",
+        f"- **Desktop / Session**: `{snapshot.desktop}` (`{snapshot.session_type}`)",
+        f"- **Framework**: `{snapshot.active_framework}` (daemons: `{', '.join(sorted(snapshot.running_daemons)) or 'none'}`)",
+        f"- **Recommended Preset**: `{rec_id}`",
+        "",
+        "| Code | Severity | Finding | Auto-Fix |",
+        "| :--- | :---: | :--- | :---: |",
+    ]
+    for f in findings:
+        title = (f.title_zh if lang == "zh" else f.title_en).replace("|", "\\|")
+        auto = "yes" if f.auto_fixable else "manual"
+        lines.append(f"| `{f.code}` | `{f.severity}` | {title} | {auto} |")
     return "\n".join(lines)

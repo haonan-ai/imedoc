@@ -7,7 +7,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](pyproject.toml)
 
-**零依赖的 Linux（原生支持 Ubuntu/Debian `apt`、CachyOS/Arch `pacman` 及 Fedora/RPM `dnf` 三大阵营）中文与 CJK 输入法体检诊断、智能一键配置、桌面应用兼容修复与无损回滚工具。**
+**零依赖的 Linux（原生支持 Ubuntu/Debian `apt`、CachyOS/Arch `pacman`、Fedora/RPM `dnf` 与 openSUSE `zypper` 四大阵营）中文与 CJK 输入法体检诊断、智能一键配置、桌面应用兼容修复与无损回滚工具。**
 
 [English Documentation (README.md)](README.md) · [下载 .deb / .pyz](https://github.com/haonan-ai/imedoc/releases) · [社区讨论区](https://github.com/haonan-ai/imedoc/discussions) · [姊妹工具：`crispdesk`（高分屏缩放 & 中文字体医生）](https://github.com/haonan-ai/crispdesk)
 

@@ -7,7 +7,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](https://pypi.org/project/imedoc/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](https://pypi.org/project/imedoc/)
 
-**Zero-dependency Linux (Ubuntu/Debian `apt`, CachyOS/Arch `pacman`, and Fedora/RPM `dnf`) CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
+**Zero-dependency Linux (Ubuntu/Debian `apt`, CachyOS/Arch `pacman`, Fedora/RPM `dnf`, and openSUSE `zypper`) CJK IME doctor, smart one-stop setup, desktop app compatibility fixer, and lossless rollback CLI.**
 
 [中文文档 (README_ZH.md)](https://github.com/haonan-ai/imedoc/blob/main/README_ZH.md) · [PyPI](https://pypi.org/project/imedoc/) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions) · [Companion: `crispdesk` (HiDPI & CJK Font Doctor)](https://github.com/haonan-ai/crispdesk)
 

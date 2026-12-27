@@ -190,7 +190,7 @@ class SystemProbe:
             pac = _query_pacman()
             if pac:
                 return pac
-        elif prefer_pkg_manager == "dnf":
+        elif prefer_pkg_manager in {"dnf", "zypper"}:
             rpm = _query_rpm()
             if rpm:
                 return rpm

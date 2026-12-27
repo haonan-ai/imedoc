@@ -37,6 +37,7 @@ class InstalledApp:
 
 ARCH_FAMILY_IDS = frozenset({"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"})
 RPM_FAMILY_IDS = frozenset({"fedora", "rhel", "centos", "rocky", "almalinux", "nobara", "bazzite", "ultramarine"})
+SUSE_FAMILY_IDS = frozenset({"opensuse", "opensuse-tumbleweed", "opensuse-leap", "opensuse-slowroll", "sles", "suse"})
 
 
 @dataclass
@@ -72,11 +73,13 @@ class SystemSnapshot:
 
     @property
     def pkg_manager(self) -> str:
-        """Return 'pacman' for Arch/CachyOS, 'dnf' for Fedora/RHEL derivatives, otherwise 'apt'."""
+        """Return 'pacman' for Arch/CachyOS, 'dnf' for Fedora/RHEL, 'zypper' for openSUSE, otherwise 'apt'."""
         like_tokens = set(self.os_id_like.lower().split())
         os_low = self.os_id.lower()
         if os_low in ARCH_FAMILY_IDS or (like_tokens & ARCH_FAMILY_IDS):
             return "pacman"
+        if os_low in SUSE_FAMILY_IDS or (like_tokens & SUSE_FAMILY_IDS) or os_low.startswith("opensuse"):
+            return "zypper"
         if os_low in RPM_FAMILY_IDS or (like_tokens & RPM_FAMILY_IDS):
             return "dnf"
         return "apt"
@@ -204,10 +207,12 @@ class SetupPreset:
     apt_packages: tuple[str, ...]
     pacman_packages: tuple[str, ...] = ()
     dnf_packages: tuple[str, ...] = ()
+    zypper_packages: tuple[str, ...] = ()
     fcitx5_im_name: str = ""     # e.g. "rime", "pinyin", "mozc", "hangul"
     optional_apt_packages: tuple[str, ...] = ()
     optional_pacman_packages: tuple[str, ...] = ()
     optional_dnf_packages: tuple[str, ...] = ()
+    optional_zypper_packages: tuple[str, ...] = ()
     upstream_sources: tuple[UpstreamSource, ...] = ()
     post_notes_en: tuple[str, ...] = ()
     post_notes_zh: tuple[str, ...] = ()

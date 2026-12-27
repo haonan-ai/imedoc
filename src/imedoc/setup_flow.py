@@ -100,6 +100,21 @@ def build_setup_plan(
                     requires_sudo=True,
                 )
             )
+    elif pm == "zypper":
+        pkgs = list(preset.zypper_packages or preset.dnf_packages or preset.apt_packages)
+        if include_optional:
+            pkgs.extend(preset.optional_zypper_packages)
+        missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
+        if missing_pkgs:
+            steps.append(
+                SetupStep(
+                    kind="zypper",
+                    command=("sudo", "zypper", "install", "-y", *missing_pkgs),
+                    description_en=f"Install required openSUSE IME packages via zypper: {', '.join(missing_pkgs)}",
+                    description_zh=f"通过 zypper 安装 openSUSE 所需输入法软件包：{', '.join(missing_pkgs)}",
+                    requires_sudo=True,
+                )
+            )
     else:
         # 0. Clean residual legacy fcitx4 config packages (`rc` state) if present
         legacy_residual = [p for p in ("fcitx-bin", "fcitx") if snapshot.has_residual(p)]

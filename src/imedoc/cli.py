@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
-from .doctor import render_doctor_report, run_diagnostics
+from .doctor import render_doctor_markdown, render_doctor_report, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
 from .presets import PRESETS, recommend_preset
@@ -62,7 +62,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # doctor
     p_doc = sub.add_parser("doctor", help="Diagnose IME frameworks, Wayland/X11 env vars, Rime plugins, and apps.")
+    p_doc.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="Output language (en|zh).")
     p_doc.add_argument("--json", action="store_true", help="Output structured JSON report.")
+    p_doc.add_argument("--markdown", "--md", action="store_true", help="Output GitHub-Flavored Markdown table (for issues/forums).")
 
     # fix
     p_fix = sub.add_parser("fix", help="Preview or apply safe user-local IME compatibility fixes.")
@@ -159,9 +161,12 @@ def _build_parser() -> argparse.ArgumentParser:
 def cmd_doctor(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     findings = run_diagnostics(snap)
-    print(render_doctor_report(snap, findings, lang=lang, as_json=args.json))
+    if args.markdown:
+        print(render_doctor_markdown(snap, findings, lang=lang))
+    else:
+        print(render_doctor_report(snap, findings, lang=lang, as_json=args.json))
     has_errors = any(f.severity == "ERROR" for f in findings)
-    return 1 if has_errors and not args.json else 0
+    return 1 if has_errors and not args.json and not args.markdown else 0
 
 
 def cmd_fix(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
