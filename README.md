@@ -127,7 +127,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (20 rules + JSON/MD)** | **Yes** | **Yes (21 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (20 rules + JSON/MD)** | **Yes** | **Yes (28 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |

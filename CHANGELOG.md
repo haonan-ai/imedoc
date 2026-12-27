@@ -2,6 +2,13 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.8.0] - 2026-12-27
+
+### Added
+- **Expanded CJK-sensitive app compatibility registry (21 → 28 desktop apps)**:
+  - Added Electron/Wayland & XWayland compatibility rules for **Kiro IDE**, **Trae IDE**, **Cherry Studio**, **Logseq**, **Joplin**, and **Signal Desktop** (`--ozone-platform-hint=auto --enable-wayland-ime --wayland-text-input-version=3` on KDE/Hyprland/Sway Wayland, XWayland + explicit IM env on GNOME Wayland + Fcitx5).
+  - Added bundled-Qt compatibility rule for **Anki** (`anki.desktop` / `net.ankiweb.Anki.desktop`, injecting `QT_IM_MODULE=fcitx` / `XMODIFIERS=@im=fcitx` so flashcards accept CJK input reliably).
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
