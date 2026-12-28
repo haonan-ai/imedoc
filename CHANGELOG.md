@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.11.0] - 2026-12-28
+
+### Added
+- **KDE Plasma 6 Wayland legacy `GTK_IM_MODULE`/`QT_IM_MODULE=fcitx` check (`IME022`)**: Detects when KWin Virtual Keyboard is already set to Fcitx 5 on KDE Wayland yet global `GTK_IM_MODULE=fcitx` or `QT_IM_MODULE=fcitx` still lingers (explaining Fcitx5's Wayland deprecation popup banner and guiding users toward clean `XMODIFIERS=@im=fcitx` + `QT_IM_MODULES="wayland;fcitx;ibus"`).
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

@@ -765,6 +765,55 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME022: KDE Plasma Wayland with Virtual Keyboard enabled + legacy global GTK_IM_MODULE/QT_IM_MODULE=fcitx
+    if (
+        snapshot.desktop == "kde"
+        and snapshot.session_type == "wayland"
+        and fw == "fcitx5"
+        and "fcitx5" in snapshot.kde_wayland_im.lower()
+    ):
+        legacy_kde_im = [
+            o
+            for o in snapshot.env_occurrences
+            if o.key in {"GTK_IM_MODULE", "QT_IM_MODULE"} and o.value.strip().lower() == "fcitx"
+        ]
+        legacy_proc_keys = [
+            k
+            for k in ("GTK_IM_MODULE", "QT_IM_MODULE")
+            if snapshot.process_env.get(k, "").strip().lower() == "fcitx"
+        ]
+        if legacy_kde_im or legacy_proc_keys:
+            locs = (
+                ", ".join(f"{o.key}={o.value} ({o.source})" for o in legacy_kde_im)
+                if legacy_kde_im
+                else ", ".join(f"{k}=fcitx (process env)" for k in legacy_proc_keys)
+            )
+            findings.append(
+                Finding(
+                    code="IME022",
+                    severity="INFO",
+                    title_en="KDE Plasma Wayland has legacy global `GTK_IM_MODULE`/`QT_IM_MODULE=fcitx` alongside KWin Virtual Keyboard",
+                    title_zh="KDE Plasma Wayland 已启用 KWin 虚拟键盘，但全局仍残留旧 `GTK_IM_MODULE`/`QT_IM_MODULE=fcitx`",
+                    detail_en=(
+                        f"Found: {locs}. On KDE Plasma 6 Wayland with Fcitx 5 Virtual Keyboard enabled, setting global "
+                        "`GTK_IM_MODULE=fcitx` or `QT_IM_MODULE=fcitx` triggers Fcitx5's Wayland deprecation warning banner "
+                        "and bypasses native Wayland `text-input-v3`."
+                    ),
+                    detail_zh=(
+                        f"检测到：{locs}。在 KDE Plasma 6 Wayland 已勾选 Fcitx 5 虚拟键盘的情况下，全局设置 "
+                        "`GTK_IM_MODULE=fcitx` 或 `QT_IM_MODULE=fcitx` 会触发 Fcitx5 弹窗警告并绕过原生 Wayland `text-input-v3`。"
+                    ),
+                    suggestion_en=(
+                        "Remove global `GTK_IM_MODULE`/`QT_IM_MODULE` and keep `XMODIFIERS=@im=fcitx` (plus "
+                        '`QT_IM_MODULES="wayland;fcitx;ibus"` for legacy Qt apps); patch stubborn apps per-`.desktop` via `imedoc fix`.'
+                    ),
+                    suggestion_zh=(
+                        "建议移除全局 `GTK_IM_MODULE`/`QT_IM_MODULE`，仅保留 `XMODIFIERS=@im=fcitx`（及按需 `QT_IM_MODULES=\"wayland;fcitx;ibus\"`），"
+                        "个别顽固应用交由 `imedoc fix` 按 `.desktop` 单独注入。"
+                    ),
+                )
+            )
+
     if not findings:
         findings.append(
             Finding(

@@ -38,6 +38,29 @@ class ImedocV0100Tests(unittest.TestCase):
         self.assertNotIn("<script>alert(", html_out)
         self.assertIn("&lt;script&gt;", html_out)
 
+    def test_v0110_ime022_kde_plasma6_wayland_legacy_global_im_modules(self) -> None:
+        snap = SystemSnapshot(
+            desktop="kde",
+            session_type="wayland",
+            im_config_active="fcitx5",
+            kde_kwinrc_exists=True,
+            kde_wayland_im="/usr/share/applications/fcitx5-wayland-launcher.desktop",
+            process_env={"GTK_IM_MODULE": "fcitx", "QT_IM_MODULE": "fcitx", "XMODIFIERS": "@im=fcitx"},
+        )
+        codes = {f.code for f in run_diagnostics(snap)}
+        self.assertIn("IME022", codes)
+
+        # Clean Plasma 6 Wayland env (only XMODIFIERS + QT_IM_MODULES) should NOT trigger IME022
+        snap_clean = SystemSnapshot(
+            desktop="kde",
+            session_type="wayland",
+            im_config_active="fcitx5",
+            kde_kwinrc_exists=True,
+            kde_wayland_im="/usr/share/applications/fcitx5-wayland-launcher.desktop",
+            process_env={"XMODIFIERS": "@im=fcitx", "QT_IM_MODULES": "wayland;fcitx;ibus"},
+        )
+        self.assertNotIn("IME022", {f.code for f in run_diagnostics(snap_clean)})
+
 
 if __name__ == "__main__":
     unittest.main()
