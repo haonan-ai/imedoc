@@ -55,6 +55,7 @@ class SystemSnapshot:
     os_name: str = "Unknown Linux"
     os_version: str = ""
     os_codename: str = ""
+    is_immutable_ostree: bool = False
     arch: str = "x86_64"
     desktop: str = "unknown"        # gnome, kde, xfce, sway, hyprland, unknown
     raw_desktop: str = ""
@@ -129,6 +130,7 @@ class SystemSnapshot:
             "os_id": self.os_id,
             "os_id_like": self.os_id_like,
             "pkg_manager": self.pkg_manager,
+            "is_immutable_ostree": self.is_immutable_ostree,
             "os_name": self.os_name,
             "os_version": self.os_version,
             "os_codename": self.os_codename,

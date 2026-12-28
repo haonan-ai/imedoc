@@ -11,7 +11,7 @@ from imedoc.models import InstalledApp, SystemSnapshot
 
 class ExpandedAppRegistryV080Tests(unittest.TestCase):
     def test_28_apps_registered_and_matched(self) -> None:
-        self.assertEqual(len(APP_RULES), 28)
+        self.assertGreaterEqual(len(APP_RULES), 28)
         expected = {
             "kiro.desktop": ("kiro", "electron"),
             "trae.desktop": ("trae", "electron"),

@@ -2,6 +2,16 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- **Expanded CJK-sensitive desktop app registry (28 → 34 apps)**:
+  - Added **Ghostty** and **Alacritty** (`native` category — injects clean `XMODIFIERS`/`GTK_IM_MODULE` and strips erroneous Chromium `--ozone-*` flags), **Vivaldi Browser** (`chromium`), **Element Desktop** and **Anytype** (`electron`), and **Tencent Meeting** (`qt`, `wemeetapp.desktop`).
+- **Immutable Fedora Atomic / Bazzite (`rpm-ostree`) awareness**:
+  - Detects `/run/ostree-booted`, `bazzite`/`aurora`/`bluefin`, and Fedora `VARIANT_ID=silverblue|kinoite|sericea|sway-atomic`, emitting accurate `rpm-ostree install` / `rpm-ostree uninstall` commands instead of `sudo dnf` across `IME001`, `IME008`, `IME010`, and `IME011`.
+- **Kitty / GLFW `GLFW_IM_MODULE` trap check (`IME021`)**:
+  - Warns when `GLFW_IM_MODULE` is set to `fcitx` or `fcitx5` (Kitty/GLFW only speaks the IBus DBus protocol provided by Fcitx5 and requires `GLFW_IM_MODULE=ibus`).
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

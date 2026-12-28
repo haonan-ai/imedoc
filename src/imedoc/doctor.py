@@ -1,4 +1,4 @@
-"""Structured 20-rule Linux IME health diagnostic engine."""
+"""Structured 21-rule Linux IME health diagnostic engine."""
 
 from __future__ import annotations
 
@@ -36,13 +36,14 @@ CJK_FONT_PACKAGES = (
 
 
 def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
-    """Evaluate all 20 diagnostic rules against a SystemSnapshot."""
+    """Evaluate all 21 diagnostic rules against a SystemSnapshot."""
     findings: list[Finding] = []
     fw = snapshot.active_framework
 
     is_pacman = snapshot.pkg_manager == "pacman"
     is_dnf = snapshot.pkg_manager == "dnf"
     is_zypper = snapshot.pkg_manager == "zypper"
+    is_ostree = is_dnf and snapshot.is_immutable_ostree
     no_im_config = is_pacman or is_dnf or is_zypper
 
     # IME001: Legacy Fcitx4 / Sogou Pinyin installed or residual config
@@ -54,12 +55,16 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             f"sudo pacman -Rns {' '.join(fcitx4_installed)}"
             if is_pacman
             else (
-                f"sudo dnf remove {' '.join(fcitx4_installed)}"
-                if is_dnf
+                f"rpm-ostree uninstall {' '.join(fcitx4_installed)}"
+                if is_ostree
                 else (
-                    f"sudo zypper remove {' '.join(fcitx4_installed)}"
-                    if is_zypper
-                    else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+                    f"sudo dnf remove {' '.join(fcitx4_installed)}"
+                    if is_dnf
+                    else (
+                        f"sudo zypper remove {' '.join(fcitx4_installed)}"
+                        if is_zypper
+                        else f"sudo apt purge {' '.join(fcitx4_installed)} && sudo apt autoremove"
+                    )
                 )
             )
         )
@@ -365,9 +370,9 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 for canonical, group in DNF_FCITX5_FRONTEND_GROUPS
                 if not any(snapshot.is_installed(p) for p in group)
             ]
-            pm_inst = "zypper install" if is_zypper else "dnf install"
-            install_hint_en = f"Install frontends: `sudo {pm_inst} {' '.join(missing_fe)}`."
-            install_hint_zh = f"安装缺失前端：`sudo {pm_inst} {' '.join(missing_fe)}`。"
+            pm_inst = "rpm-ostree install" if is_ostree else ("sudo zypper install" if is_zypper else "sudo dnf install")
+            install_hint_en = f"Install frontends: `{pm_inst} {' '.join(missing_fe)}`."
+            install_hint_zh = f"安装缺失前端：`{pm_inst} {' '.join(missing_fe)}`。"
         elif not snapshot.is_installed("fcitx5-frontend-all"):
             missing_fe = [pkg for pkg in FCITX5_FRONTENDS if not snapshot.is_installed(pkg)]
             install_hint_en = f"Install frontends: `sudo apt install {' '.join(missing_fe)}` (or `fcitx5-frontend-all`)."
@@ -414,9 +419,13 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 "sudo pacman -S --needed librime"
                 if is_pacman
                 else (
-                    "sudo zypper install librime-lua"
-                    if is_zypper
-                    else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-lua")
+                    "rpm-ostree install librime-lua"
+                    if is_ostree
+                    else (
+                        "sudo zypper install librime-lua"
+                        if is_zypper
+                        else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-lua")
+                    )
                 )
             )
             findings.append(
@@ -437,9 +446,13 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 "sudo pacman -S --needed librime"
                 if is_pacman
                 else (
-                    "sudo zypper install librime-lua"
-                    if is_zypper
-                    else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-octagram")
+                    "rpm-ostree install librime-lua"
+                    if is_ostree
+                    else (
+                        "sudo zypper install librime-lua"
+                        if is_zypper
+                        else ("sudo dnf install librime-lua" if is_dnf else "sudo apt install librime-plugin-octagram")
+                    )
                 )
             )
             findings.append(
@@ -462,9 +475,13 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             f"sudo pacman -S --needed {font_pkg}"
             if is_pacman
             else (
-                f"sudo zypper install {font_pkg}"
-                if is_zypper
-                else (f"sudo dnf install {font_pkg}" if is_dnf else f"sudo apt install {font_pkg}")
+                f"rpm-ostree install {font_pkg}"
+                if is_ostree
+                else (
+                    f"sudo zypper install {font_pkg}"
+                    if is_zypper
+                    else (f"sudo dnf install {font_pkg}" if is_dnf else f"sudo apt install {font_pkg}")
+                )
             )
         )
         findings.append(
@@ -711,6 +728,38 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 ),
                 suggestion_en="Open System Settings -> Keyboard -> Virtual Keyboard -> select `Fcitx 5` and click Apply.",
                 suggestion_zh="打开 系统设置 -> 键盘 -> 虚拟键盘 -> 勾选 `Fcitx 5` 并点击应用（无需手动放 autostart）。",
+            )
+        )
+
+    # IME021: GLFW_IM_MODULE set to fcitx/fcitx5 (breaks Kitty/GLFW — must be `ibus` even under Fcitx5!)
+    bad_glfw = [
+        o
+        for o in snapshot.env_occurrences
+        if o.key == "GLFW_IM_MODULE" and o.value.strip().lower() in {"fcitx", "fcitx5"}
+    ]
+    bad_glfw_proc = snapshot.process_env.get("GLFW_IM_MODULE", "").strip().lower() in {"fcitx", "fcitx5"}
+    if bad_glfw or bad_glfw_proc:
+        locs = (
+            ", ".join(f"{o.key}={o.value} ({o.source})" for o in bad_glfw)
+            if bad_glfw
+            else f"GLFW_IM_MODULE={snapshot.process_env['GLFW_IM_MODULE']} (process env)"
+        )
+        findings.append(
+            Finding(
+                code="IME021",
+                severity="WARN",
+                title_en="Invalid `GLFW_IM_MODULE=fcitx`/`fcitx5` (Kitty/GLFW only accepts `GLFW_IM_MODULE=ibus`, even with Fcitx5)",
+                title_zh="检测到错误的 `GLFW_IM_MODULE=fcitx`/`fcitx5`（Kitty 等 GLFW 应用即使在 Fcitx5 下也必须写 `ibus`）",
+                detail_en=(
+                    f"Found: {locs}. GLFW/Kitty only implements the IBus DBus protocol (which Fcitx5 provides automatically), "
+                    "so setting `GLFW_IM_MODULE=fcitx` silently disables CJK input inside Kitty."
+                ),
+                detail_zh=(
+                    f"检测到：{locs}。Kitty 等 GLFW 应用只识别 IBus DBus 协议（Fcitx5 原生兼容该协议），"
+                    "写成 `GLFW_IM_MODULE=fcitx` 或 `fcitx5` 会导致 Kitty 里完全打不出中文。"
+                ),
+                suggestion_en="Change it to `GLFW_IM_MODULE=ibus` (works for both Fcitx5 and IBus).",
+                suggestion_zh="请改为 `GLFW_IM_MODULE=ibus`（同时兼容 Fcitx5 与 IBus）。",
             )
         )
 

@@ -214,7 +214,7 @@ class SystemProbe:
     def _sys_path(self, rel: str) -> Path:
         return self.root_dir / rel.lstrip("/")
 
-    def _read_os_release(self) -> tuple[str, str, str, str, str]:
+    def _read_os_release(self) -> tuple[str, str, str, str, str, bool]:
         path = self._sys_path("/etc/os-release")
         data: dict[str, str] = {}
         if path.is_file():
@@ -222,12 +222,22 @@ class SystemProbe:
                 if "=" in line and not line.startswith("#"):
                     k, v = line.split("=", 1)
                     data[k.strip()] = _strip_quotes(v)
+        os_id = data.get("ID", "unknown").lower()
+        variant_id = data.get("VARIANT_ID", "").lower()
+        immutable_ids = {"bazzite", "aurora", "bluefin", "silverblue", "kinoite"}
+        immutable_variants = {"silverblue", "kinoite", "sericea", "sway-atomic", "budgie-atomic", "cosmic-atomic", "bazzite"}
+        is_immutable = (
+            os_id in immutable_ids
+            or variant_id in immutable_variants
+            or self._sys_path("/run/ostree-booted").exists()
+        )
         return (
-            data.get("ID", "unknown").lower(),
+            os_id,
             data.get("ID_LIKE", "").lower(),
             data.get("PRETTY_NAME", data.get("NAME", "Unknown Linux")),
             data.get("VERSION_ID", ""),
             data.get("VERSION_CODENAME", ""),
+            is_immutable,
         )
 
     def _detect_packages(self, prefer_pkg_manager: str = "apt") -> dict[str, PackageStatus]:
@@ -577,7 +587,7 @@ class SystemProbe:
         return None
 
     def collect(self) -> SystemSnapshot:
-        os_id, os_id_like, os_name, os_version, os_codename = self._read_os_release()
+        os_id, os_id_like, os_name, os_version, os_codename, is_immutable_ostree = self._read_os_release()
         raw_desktop = self.env.get("XDG_CURRENT_DESKTOP") or self.env.get("DESKTOP_SESSION") or ""
         desktop = normalize_desktop(self.desktop_override or raw_desktop)
         session = (self.session_override or self.env.get("XDG_SESSION_TYPE") or "").lower()
@@ -645,6 +655,7 @@ class SystemProbe:
             os_name=os_name,
             os_version=os_version,
             os_codename=os_codename,
+            is_immutable_ostree=is_immutable_ostree,
             arch=platform.machine(),
             desktop=desktop,
             raw_desktop=raw_desktop,
