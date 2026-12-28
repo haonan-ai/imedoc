@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
-from .doctor import render_doctor_markdown, render_doctor_report, run_diagnostics
+from .doctor import render_doctor_html, render_doctor_markdown, render_doctor_report, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
 from .presets import PRESETS, recommend_preset
@@ -65,6 +65,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="Output language (en|zh).")
     p_doc.add_argument("--json", action="store_true", help="Output structured JSON report.")
     p_doc.add_argument("--markdown", "--md", action="store_true", help="Output GitHub-Flavored Markdown table (for issues/forums).")
+    p_doc.add_argument("--html", default="", help="Write a self-contained offline HTML diagnostic report to PATH.")
 
     # fix
     p_fix = sub.add_parser("fix", help="Preview or apply safe user-local IME compatibility fixes.")
@@ -161,6 +162,12 @@ def _build_parser() -> argparse.ArgumentParser:
 def cmd_doctor(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     findings = run_diagnostics(snap)
+    if args.html:
+        hp = Path(args.html)
+        hp.parent.mkdir(parents=True, exist_ok=True)
+        hp.write_text(render_doctor_html(snap, findings, lang=lang), encoding="utf-8")
+        print(f"已生成离线 HTML 体检报告：{hp}" if lang == "zh" else f"Wrote offline HTML diagnostic report: {hp}")
+        return 0
     if args.markdown:
         print(render_doctor_markdown(snap, findings, lang=lang))
     else:

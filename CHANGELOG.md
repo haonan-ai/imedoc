@@ -2,6 +2,12 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- **KDE Plasma (`~/.config/plasma-workspace/env/*.sh`) & UWSM (`~/.config/uwsm/env*`) env scanning**: Detects invalid `fcitx5` tokens, `GLFW_IM_MODULE=fcitx`, and cross-file conflicts hidden inside KDE Plasma login scripts and Arch/CachyOS/Hyprland UWSM session configs.
+- **Self-contained offline HTML diagnostic report (`imedoc doctor --html report.html`)**: Zero-dependency, strict-CSP, XSS-safe dark/light HTML5 report matching the full Linux Day-1 toolkit.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

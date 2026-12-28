@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import html
 import json
 from typing import Any
 
+from . import __version__
 from .apps import resolve_app_patch_spec
 from .desktop import exec_needs_patch
 from .i18n import t
@@ -873,3 +875,77 @@ def render_doctor_markdown(
         auto = "yes" if f.auto_fixable else "manual"
         lines.append(f"| `{f.code}` | `{f.severity}` | {title} | {auto} |")
     return "\n".join(lines)
+
+
+def render_doctor_html(
+    snapshot: SystemSnapshot,
+    findings: list[Finding],
+    *,
+    lang: str = "en",
+) -> str:
+    """Render a zero-dependency, strict-CSP, XSS-safe offline HTML5 diagnostic report."""
+    e = html.escape
+    rec_id, _, _ = recommend_preset(snapshot)
+    counts = {"ERROR": 0, "WARN": 0, "INFO": 0, "OK": 0}
+    for f in findings:
+        counts[f.severity] = counts.get(f.severity, 0) + 1
+    title_txt = "imedoc — Linux 中文输入法体检报告" if lang == "zh" else "imedoc — Linux CJK IME Health Report"
+    cards = []
+    for f in findings:
+        ft = f.title_zh if lang == "zh" else f.title_en
+        fd = f.detail_zh if lang == "zh" else f.detail_en
+        fs = f.suggestion_zh if lang == "zh" else f.suggestion_en
+        sev = f.severity.lower()
+        sug = f'<div class="sug"><strong>{"建议：" if lang == "zh" else "Fix:"}</strong> {e(fs)}</div>' if fs else ""
+        cards.append(
+            f'<article class="card sev-{sev}"><div class="head"><span class="badge sev-{sev}">{e(f.severity)}</span>'
+            f'<code>{e(f.code)}</code></div><h3>{e(ft)}</h3><p>{e(fd)}</p>{sug}</article>'
+        )
+    return f"""<!DOCTYPE html>
+<html lang="{e('zh-CN' if lang == 'zh' else 'en')}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
+<title>{e(title_txt)}</title>
+<style>
+  :root {{ --bg:#f8fafc; --fg:#0f172a; --muted:#475569; --card:#fff; --border:#e2e8f0; --err:#dc2626; --warn:#d97706; --info:#2563eb; --ok:#16a34a; }}
+  @media (prefers-color-scheme:dark) {{ :root {{ --bg:#0b1220; --fg:#e2e8f0; --muted:#94a3b8; --card:#111a2e; --border:#1e293b; --err:#f87171; --warn:#fbbf24; --info:#60a5fa; --ok:#4ade80; }} }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; font-family:system-ui,-apple-system,"Noto Sans CJK SC",sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }}
+  .wrap {{ max-width:920px; margin:0 auto; padding:26px 18px 54px; }}
+  .kpis {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin:14px 0 18px; }}
+  .kpi,.meta,.card {{ background:var(--card); border:1px solid var(--border); border-radius:10px; padding:13px 15px; }}
+  .kpi .n {{ font-size:1.45rem; font-weight:800; }}
+  .meta {{ margin-bottom:18px; font-size:0.9rem; display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:6px 14px; }}
+  .card {{ border-left:4px solid var(--border); margin-bottom:12px; }}
+  .card.sev-error {{ border-left-color:var(--err); }} .card.sev-warn {{ border-left-color:var(--warn); }}
+  .card.sev-info {{ border-left-color:var(--info); }} .card.sev-ok {{ border-left-color:var(--ok); }}
+  .head {{ display:flex; align-items:center; gap:8px; margin-bottom:5px; }}
+  .badge {{ font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px; color:#fff; }}
+  .badge.sev-error {{ background:var(--err); }} .badge.sev-warn {{ background:var(--warn); }}
+  .badge.sev-info {{ background:var(--info); }} .badge.sev-ok {{ background:var(--ok); }}
+  .card h3 {{ margin:4px 0 6px; font-size:1.02rem; }} .card p {{ margin:0 0 8px; color:var(--muted); font-size:0.92rem; }}
+  .sug {{ background:rgba(37,99,235,0.08); border-radius:8px; padding:8px 10px; font-size:0.88rem; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>{e(title_txt)}</h1>
+  <p style="color:var(--muted)">imedoc v{e(__version__)} · offline read-only diagnostic report</p>
+  <section class="kpis">
+    <div class="kpi"><div class="n" style="color:var(--err)">{counts['ERROR']}</div><div>ERROR</div></div>
+    <div class="kpi"><div class="n" style="color:var(--warn)">{counts['WARN']}</div><div>WARN</div></div>
+    <div class="kpi"><div class="n" style="color:var(--info)">{counts['INFO']}</div><div>INFO</div></div>
+    <div class="kpi"><div class="n" style="color:var(--ok)">{counts['OK']}</div><div>OK</div></div>
+  </section>
+  <section class="meta">
+    <div><strong>OS:</strong> {e(snapshot.os_name)} ({e(snapshot.pkg_manager)})</div>
+    <div><strong>Desktop / Session:</strong> {e(snapshot.desktop)} ({e(snapshot.session_type)})</div>
+    <div><strong>Framework:</strong> {e(snapshot.active_framework)} | <strong>Preset:</strong> {e(rec_id)}</div>
+  </section>
+  <main>{''.join(cards)}</main>
+</div>
+</body>
+</html>
+"""

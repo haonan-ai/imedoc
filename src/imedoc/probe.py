@@ -368,6 +368,15 @@ class SystemProbe:
         env_d = self.home_dir / ".config/environment.d"
         if env_d.is_dir():
             candidates.extend(sorted(env_d.glob("*.conf")))
+        plasma_env = self.home_dir / ".config/plasma-workspace/env"
+        if plasma_env.is_dir():
+            candidates.extend(sorted(plasma_env.glob("*.sh")))
+        uwsm_dir = self.home_dir / ".config/uwsm"
+        if uwsm_dir.is_dir():
+            for name in ("env", "env-hyprland", "env-sway"):
+                p_uwsm = uwsm_dir / name
+                if p_uwsm.is_file():
+                    candidates.append(p_uwsm)
 
         occurrences: list[EnvVarOccurrence] = []
         for path in candidates:
