@@ -814,6 +814,61 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 )
             )
 
+    # IME023: Rime `*.custom.yaml` classic YAML syntax pitfalls (leading TAB indentation or missing `patch:` root)
+    rime_yaml_issues: list[str] = []
+    for r_fw, markers in snapshot.rime_dirs.items():
+        for m in markers:
+            if m.startswith("yaml-tab-indent:"):
+                rime_yaml_issues.append(f"{r_fw}/{m.split(':', 1)[1]} (TAB indentation)")
+            elif m.startswith("yaml-missing-patch:"):
+                rime_yaml_issues.append(f"{r_fw}/{m.split(':', 1)[1]} (missing top-level `patch:`)")
+    if rime_yaml_issues:
+        joined_issues = ", ".join(rime_yaml_issues[:4])
+        findings.append(
+            Finding(
+                code="IME023",
+                severity="ERROR",
+                title_en=f"Broken Rime `*.custom.yaml` syntax detected: {joined_issues}",
+                title_zh=f"检测到 Rime 自定义配置文件 `*.custom.yaml` 语法坑：{joined_issues}",
+                detail_en=(
+                    "YAML strictly forbids TAB characters (`\\t`) for indentation, and Rime `*.custom.yaml` files "
+                    "must start with a top-level `patch:` key — otherwise Rime silently ignores your schema/candidate settings with no error dialog."
+                ),
+                detail_zh=(
+                    "YAML 严禁使用 Tab（`\\t`）缩进，且 Rime 的 `*.custom.yaml` 必须以顶格 `patch:` 开头；"
+                    "写错时 Rime 不会弹窗报错，而是静默忽略整份自定义配置。"
+                ),
+                suggestion_en="Replace all leading TABs with 2 spaces, ensure top-level `patch:` exists, then redeploy Rime (`fcitx5-remote -r` / IBus Deploy).",
+                suggestion_zh="请将行首 Tab 全部替换为 2 个空格并补齐顶格 `patch:`，保存后重新部署 Rime（`fcitx5-remote -r`）。",
+            )
+        )
+
+    # IME024: Invalid `SDL_IM_MODULE=fcitx5` token (SDL2/SDL3 only recognizes `fcitx` or `ibus`)
+    bad_sdl = [
+        o
+        for o in snapshot.env_occurrences
+        if o.key == "SDL_IM_MODULE" and o.value.strip().lower() == "fcitx5"
+    ]
+    bad_sdl_proc = snapshot.process_env.get("SDL_IM_MODULE", "").strip().lower() == "fcitx5"
+    if bad_sdl or bad_sdl_proc:
+        locs = (
+            ", ".join(f"{o.key}={o.value} ({o.source})" for o in bad_sdl)
+            if bad_sdl
+            else "SDL_IM_MODULE=fcitx5 (process env)"
+        )
+        findings.append(
+            Finding(
+                code="IME024",
+                severity="WARN",
+                title_en="Invalid `SDL_IM_MODULE=fcitx5` (SDL2/SDL3 games & apps require `SDL_IM_MODULE=fcitx`, never `fcitx5`)",
+                title_zh="检测到无效变量 `SDL_IM_MODULE=fcitx5`（SDL2/SDL3 应用与游戏只认 `fcitx`，填 `fcitx5` 会失效）",
+                detail_en=f"Found: {locs}. Just like GTK/Qt, SDL expects `fcitx` as the module name even when running Fcitx 5.",
+                detail_zh=f"检测到：{locs}。与 GTK/Qt 一样，即使安装的是 Fcitx 5，SDL 模块名也必须写 `fcitx`。",
+                suggestion_en="Change `SDL_IM_MODULE=fcitx5` to `SDL_IM_MODULE=fcitx`.",
+                suggestion_zh="请将 `SDL_IM_MODULE=fcitx5` 改为 `SDL_IM_MODULE=fcitx`。",
+            )
+        )
+
     if not findings:
         findings.append(
             Finding(

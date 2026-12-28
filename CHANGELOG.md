@@ -2,6 +2,12 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.12.0] - 2026-12-28
+
+### Added
+- **Rime `*.custom.yaml` silent-failure detector (`IME023`)**: Scans user Rime `*.custom.yaml` files for leading TAB (`\t`) indentation and missing top-level `patch:` keys (the #1 cause of Rime silently ignoring schema/candidate customizations).
+- **Invalid `SDL_IM_MODULE=fcitx5` detector (`IME024`)**: Flags `SDL_IM_MODULE=fcitx5` in env/login configs (SDL2/SDL3 games & apps require `SDL_IM_MODULE=fcitx`, even on Fcitx 5).
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

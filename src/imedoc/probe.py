@@ -515,6 +515,31 @@ class SystemProbe:
                 markers.append("lua-scripts")
             if any(n.endswith(".gram") for n in names):
                 markers.append("octagram-model")
+            # Inspect user *.custom.yaml files for classic Rime YAML pitfalls (TAB indentation or missing `patch:`)
+            for fname in sorted(names):
+                if not fname.endswith(".custom.yaml"):
+                    continue
+                fpath = d / fname
+                try:
+                    raw_yaml = fpath.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                has_tab_indent = False
+                has_patch_key = False
+                non_comment_lines = 0
+                for ln in raw_yaml.splitlines():
+                    stripped = ln.strip()
+                    if not stripped or stripped.startswith("#"):
+                        continue
+                    non_comment_lines += 1
+                    if ln.startswith("\t") or re.match(r"^[ ]*\t", ln):
+                        has_tab_indent = True
+                    if re.match(r"^patch\s*:", ln):
+                        has_patch_key = True
+                if has_tab_indent:
+                    markers.append(f"yaml-tab-indent:{fname}")
+                if non_comment_lines > 0 and not has_patch_key:
+                    markers.append(f"yaml-missing-patch:{fname}")
             if not markers and names:
                 markers.append("custom-or-default")
             result[fw] = markers
