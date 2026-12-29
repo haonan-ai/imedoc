@@ -1,7 +1,8 @@
-"""Tuner, GNOME gsettings helper, Rime schema/grammar builders, and updater."""
+"""Tuner, GNOME gsettings helper, Rime (rime-ice & Wanxiang) schema/grammar builders, and updater."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,22 +18,57 @@ WANXIANG_GRAM_LICENSE = "CC-BY-4.0"
 
 RIME_SCHEMA_ALIASES: dict[str, str] = {
     "full": "rime_ice",
+    "pinyin": "rime_ice",
     "rime_ice": "rime_ice",
     "zrm": "double_pinyin",
     "double_pinyin": "double_pinyin",
     "flypy": "double_pinyin_flypy",
+    "xiaohe": "double_pinyin_flypy",
     "double_pinyin_flypy": "double_pinyin_flypy",
     "mspy": "double_pinyin_mspy",
     "double_pinyin_mspy": "double_pinyin_mspy",
     "sogou": "double_pinyin_sogou",
     "double_pinyin_sogou": "double_pinyin_sogou",
     "abc": "double_pinyin_abc",
+    "znabc": "double_pinyin_abc",
     "double_pinyin_abc": "double_pinyin_abc",
     "jiajia": "double_pinyin_jiajia",
+    "pyjj": "double_pinyin_jiajia",
     "double_pinyin_jiajia": "double_pinyin_jiajia",
     "ziguang": "double_pinyin_ziguang",
     "double_pinyin_ziguang": "double_pinyin_ziguang",
 }
+
+# Verified against upstream amzxyz/rime_wanxiang (lua/wanxiang/set_input_types.lua & custom/wanxiang.custom.yaml)
+WANXIANG_SCHEMA_ALIASES: dict[str, str] = {
+    "full": "全拼",
+    "pinyin": "全拼",
+    "rime_ice": "全拼",
+    "wanxiang": "全拼",
+    "flypy": "小鹤双拼",
+    "xiaohe": "小鹤双拼",
+    "double_pinyin_flypy": "小鹤双拼",
+    "zrm": "自然码",
+    "double_pinyin": "自然码",
+    "mspy": "微软双拼",
+    "double_pinyin_mspy": "微软双拼",
+    "sogou": "搜狗双拼",
+    "double_pinyin_sogou": "搜狗双拼",
+    "abc": "智能ABC",
+    "znabc": "智能ABC",
+    "double_pinyin_abc": "智能ABC",
+    "jiajia": "拼音加加",
+    "pyjj": "拼音加加",
+    "double_pinyin_jiajia": "拼音加加",
+    "ziguang": "紫光双拼",
+    "double_pinyin_ziguang": "紫光双拼",
+    "gbpy": "国标双拼",
+    "wxsp": "万象双拼",
+}
+
+ALL_SCHEMA_CHOICES: tuple[str, ...] = tuple(sorted(set(RIME_SCHEMA_ALIASES) | set(WANXIANG_SCHEMA_ALIASES)))
+
+_WANXIANG_ALGEBRA_RE = re.compile(r"(wanxiang_algebra:/[^/\s]+/)([^\s#]+)")
 
 HOTKEY_MAP: dict[str, str] = {
     "ctrl+space": "Control+space",
@@ -53,8 +89,113 @@ def resolve_rime_schema(name: str | None) -> str:
     key = name.strip().lower()
     if key not in RIME_SCHEMA_ALIASES:
         valid = ", ".join(sorted(RIME_SCHEMA_ALIASES))
-        raise ValueError(f"Unknown Rime schema '{name}'. Valid choices: {valid}")
+        raise ValueError(f"Unknown rime-ice schema '{name}'. Valid choices: {valid}")
     return RIME_SCHEMA_ALIASES[key]
+
+
+def resolve_wanxiang_algebra(name: str | None) -> str:
+    if not name:
+        return "全拼"
+    key = name.strip().lower()
+    if key not in WANXIANG_SCHEMA_ALIASES:
+        valid = ", ".join(sorted(WANXIANG_SCHEMA_ALIASES))
+        raise ValueError(f"Unknown Wanxiang layout '{name}'. Valid choices: {valid}")
+    return WANXIANG_SCHEMA_ALIASES[key]
+
+
+def detect_rime_dict_family(rime_dir: Path) -> str:
+    """Detect whether a Rime user directory uses Wanxiang or rime-ice."""
+    if not rime_dir.is_dir():
+        return "rime-ice"
+    if (rime_dir / "wanxiang.schema.yaml").is_file() or (rime_dir / "wanxiang_algebra.yaml").is_file():
+        return "wanxiang"
+    return "rime-ice"
+
+
+def build_wanxiang_custom(algebra_name: str = "全拼", page_size: int | None = None) -> str:
+    """Generate upstream-compatible wanxiang.custom.yaml for amzxyz/rime_wanxiang."""
+    lines = [
+        f"# Managed by imedoc — configures Wanxiang Pinyin layout (`{algebra_name}`).",
+        "# Upstream format: https://github.com/amzxyz/rime_wanxiang",
+        "patch:",
+        "  speller/algebra:",
+        "    __patch:",
+        f"      - wanxiang_algebra:/base/{algebra_name}",
+        "      - wanxiang_algebra:/26jian",
+    ]
+    if page_size is not None:
+        lines.append(f"  menu/page_size: {page_size}")
+    return "\n".join(lines) + "\n"
+
+
+def patch_wanxiang_custom(
+    existing: str | None,
+    *,
+    algebra_name: str | None = None,
+    page_size: int | None = None,
+) -> str:
+    """Losslessly update speller/algebra layout and/or menu/page_size in wanxiang.custom.yaml."""
+    if not existing or not existing.strip():
+        return build_wanxiang_custom(algebra_name=algebra_name or "全拼", page_size=page_size)
+
+    known_algebras = set(WANXIANG_SCHEMA_ALIASES.values()) | {
+        "乱序17",
+        "蓝天双拼",
+        "首道双拼",
+        "大牛双拼",
+        "自然龙",
+        "汉心龙",
+        "万象拼音",
+    }
+    raw_lines = existing.splitlines()
+    out: list[str] = []
+    has_patch = False
+    replaced_algebra = False
+    replaced_page_size = False
+
+    for line in raw_lines:
+        stripped = line.strip()
+        if stripped == "patch:":
+            has_patch = True
+            out.append(line)
+            continue
+
+        if algebra_name is not None and not stripped.startswith("#"):
+            m = _WANXIANG_ALGEBRA_RE.search(line)
+            if m and m.group(2) in known_algebras:
+                line = _WANXIANG_ALGEBRA_RE.sub(rf"\g<1>{algebra_name}", line, count=1)
+                replaced_algebra = True
+                out.append(line)
+                continue
+
+        if page_size is not None and stripped.startswith("menu/page_size:"):
+            indent = len(line) - len(line.lstrip(" "))
+            out.append(f"{' ' * indent}menu/page_size: {page_size}")
+            replaced_page_size = True
+            continue
+
+        out.append(line)
+
+    if not has_patch:
+        if out and out[-1].strip():
+            out.append("")
+        out.append("patch:")
+
+    if algebra_name is not None and not replaced_algebra:
+        for idx, ln in enumerate(out):
+            if ln.strip() == "patch:":
+                out[idx + 1 : idx + 1] = [
+                    "  speller/algebra:",
+                    "    __patch:",
+                    f"      - wanxiang_algebra:/base/{algebra_name}",
+                    "      - wanxiang_algebra:/26jian",
+                ]
+                break
+
+    if page_size is not None and not replaced_page_size:
+        out.append(f"  menu/page_size: {page_size}")
+
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
 def build_rime_default_custom(schema_id: str = "rime_ice", page_size: int | None = None) -> str:
@@ -133,7 +274,6 @@ def patch_rime_default_custom(
         out.append("patch:")
 
     if schema_id is not None and not replaced_schema:
-        # Insert right after `patch:`
         for idx, ln in enumerate(out):
             if ln.strip() == "patch:":
                 out[idx + 1 : idx + 1] = ["  schema_list:", f"    - schema: {schema_id}"]
@@ -339,7 +479,6 @@ def compute_gnome_input_sources(
         return tuple(xkb_entries)
 
     if framework == "ibus":
-        # Keep non-libpinyin ibus engines + ensure ('ibus', 'rime') is present
         other_ibus = [pair for pair in current if pair[0] == "ibus" and pair[1] not in {"libpinyin", "rime"}]
         return tuple(xkb_entries + [("ibus", "rime")] + other_ibus)
 
@@ -471,22 +610,41 @@ def plan_tune_actions(
             else home / ".local/share/fcitx5/rime"
         )
         if rime_dir.is_dir():
-            custom_file = rime_dir / "default.custom.yaml"
-            orig = custom_file.read_text(encoding="utf-8", errors="replace") if custom_file.is_file() else None
-            explicit_schema = resolve_rime_schema(schema) if schema is not None else None
-            desired = patch_rime_default_custom(orig, schema_id=explicit_schema, page_size=page_size)
-            if orig != desired:
-                actions.append(
-                    FileFixAction(
-                        action_id="tune:rime-default-custom",
-                        category="rime",
-                        target_path=custom_file,
-                        description_en=f"Update Rime schema (`{explicit_schema or 'keep existing'}`) / page size ({page_size or 'keep existing'}) in {custom_file}",
-                        description_zh=f"无损更新 Rime 方案（`{explicit_schema or '保留原方案'}`）与候选词数量（{page_size or '保留原设置'}）",
-                        original_content=orig,
-                        new_content=desired,
+            family = detect_rime_dict_family(rime_dir)
+            if family == "wanxiang":
+                wx_file = rime_dir / "wanxiang.custom.yaml"
+                orig_wx = wx_file.read_text(encoding="utf-8", errors="replace") if wx_file.is_file() else None
+                algebra = resolve_wanxiang_algebra(schema) if schema is not None else None
+                desired_wx = patch_wanxiang_custom(orig_wx, algebra_name=algebra, page_size=page_size)
+                if orig_wx != desired_wx:
+                    actions.append(
+                        FileFixAction(
+                            action_id="tune:wanxiang-custom",
+                            category="rime",
+                            target_path=wx_file,
+                            description_en=f"Update Wanxiang layout (`{algebra or 'keep existing'}`) / page size ({page_size or 'keep existing'}) in {wx_file}",
+                            description_zh=f"无损更新万象拼音方案（`{algebra or '保留原方案'}`）与候选词数量（{page_size or '保留原设置'}）",
+                            original_content=orig_wx,
+                            new_content=desired_wx,
+                        )
                     )
-                )
+            else:
+                custom_file = rime_dir / "default.custom.yaml"
+                orig = custom_file.read_text(encoding="utf-8", errors="replace") if custom_file.is_file() else None
+                explicit_schema = resolve_rime_schema(schema) if schema is not None else None
+                desired = patch_rime_default_custom(orig, schema_id=explicit_schema, page_size=page_size)
+                if orig != desired:
+                    actions.append(
+                        FileFixAction(
+                            action_id="tune:rime-default-custom",
+                            category="rime",
+                            target_path=custom_file,
+                            description_en=f"Update Rime schema (`{explicit_schema or 'keep existing'}`) / page size ({page_size or 'keep existing'}) in {custom_file}",
+                            description_zh=f"无损更新 Rime 方案（`{explicit_schema or '保留原方案'}`）与候选词数量（{page_size or '保留原设置'}）",
+                            original_content=orig,
+                            new_content=desired,
+                        )
+                    )
 
     return [a for a in actions if not a.is_noop]
 
@@ -502,7 +660,6 @@ def update_rime_dictionary(
         raise FileNotFoundError(f"Not a git-managed Rime directory: {rime_dir}")
 
     log: list[str] = []
-    # Protect user custom files via backup snapshot before pulling
     protected = [
         p
         for p in rime_dir.iterdir()

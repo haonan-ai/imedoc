@@ -14,23 +14,24 @@ from .backup import create_backup, list_backups, restore_backup, snapshot_gsetti
 from .doctor import render_doctor_html, render_doctor_markdown, render_doctor_report, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
-from .presets import PRESETS, recommend_preset
+from .presets import ENGINES, FRAMEWORKS, PRESETS, RIME_DICT_ALIASES, recommend_preset
 from .probe import SystemProbe
 from .setup_flow import build_setup_plan, execute_setup_plan, render_setup_plan, rime_user_dir
 from .tuner import (
+    ALL_SCHEMA_CHOICES,
     HOTKEY_MAP,
-    RIME_SCHEMA_ALIASES,
     apply_gnome_input_sources,
     plan_ibus_gsettings_tune,
     plan_tune_actions,
     update_rime_dictionary,
 )
+from .webui import serve_ui
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="imedoc",
-        description="Linux/Ubuntu CJK IME doctor, smart setup, app compatibility fixer, and lossless rollback CLI.",
+        description="Linux/Ubuntu CJK IME doctor, smart setup, app compatibility fixer, local Web UI, and lossless rollback CLI.",
     )
     parser.add_argument("--version", action="version", version=f"imedoc {__version__}")
     parser.add_argument(
@@ -94,12 +95,37 @@ def _build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--list", action="store_true", help="List available backup snapshots.")
 
     # setup
-    p_set = sub.add_parser("setup", help="Smart one-stop setup for Ubuntu/Debian CJK IME stacks.")
+    p_set = sub.add_parser("setup", help="Smart one-stop setup for Linux CJK IME stacks (presets or composable flags).")
     p_set.add_argument(
         "--preset",
         choices=tuple(sorted(PRESETS.keys())),
         default=None,
         help="Choose a specific preset (auto-recommended for your desktop/session if omitted).",
+    )
+    p_set.add_argument(
+        "--framework",
+        choices=FRAMEWORKS,
+        default=None,
+        help="Composable choice: IME framework (fcitx5 | ibus).",
+    )
+    p_set.add_argument(
+        "--engine",
+        choices=ENGINES,
+        default=None,
+        help="Composable choice: input engine (rime | pinyin | mozc | hangul).",
+    )
+    p_set.add_argument(
+        "--dict",
+        dest="rime_dict",
+        choices=tuple(sorted(RIME_DICT_ALIASES.keys())),
+        default=None,
+        help="Composable choice for Rime: dictionary/schema family (rime-ice | wanxiang).",
+    )
+    p_set.add_argument(
+        "-i",
+        "--interactive",
+        action="store_true",
+        help="Interactive step-by-step wizard to choose framework + engine + dictionary + full/double pinyin.",
     )
     p_set.add_argument(
         "--mirror",
@@ -109,16 +135,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_set.add_argument("--optional", action="store_true", help="Include optional theme packages.")
     p_set.add_argument(
         "--schema",
-        choices=tuple(sorted(RIME_SCHEMA_ALIASES.keys())),
+        choices=ALL_SCHEMA_CHOICES,
         default=None,
-        help="Pin a specific Rime schema: full (rime_ice), flypy, mspy, zrm, sogou, abc, jiajia, ziguang.",
+        help="Pin a Rime layout for rime-ice or Wanxiang: full, flypy (xiaohe), zrm, mspy, sogou, abc, jiajia, ziguang, gbpy, wxsp.",
     )
     p_set.add_argument(
         "--with-grammar",
         action="store_true",
         help="Download & enable Wanxiang open grammar model (CC-BY-4.0, ~366 MB) for stronger long-sentence accuracy.",
     )
-    p_set.add_argument("--all-schemas", action="store_true", help="Keep all rime-ice schemas (T9 & Double Pinyin) instead of pinning one schema.")
+    p_set.add_argument("--all-schemas", action="store_true", help="Keep all default schemas instead of pinning one schema.")
     p_set.add_argument("--dry-run", action="store_true", help="Show full install plan without running commands.")
     p_set.add_argument("--no-fix", action="store_true", help="Skip automatic user-local profile/env/app fixes after setup.")
     p_set.add_argument("-y", "--yes", action="store_true", help="Execute without interactive confirmation prompt.")
@@ -131,9 +157,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tune.add_argument("--no-hidpi", dest="hidpi", action="store_false", help="Set PerScreenDPI=False.")
     p_tune.add_argument("--theme", default=None, help="Fcitx5 ClassicUI theme name (e.g. default-dark).")
     p_tune.add_argument("--hotkey", choices=tuple(sorted(HOTKEY_MAP.keys())), default=None, help="Set Fcitx5 toggle hotkey (avoids IDE Ctrl+Space conflict).")
-    p_tune.add_argument("--page-size", type=int, choices=range(3, 11), metavar="3..10", default=None, help="Rime candidates per page (e.g. 7 or 9).")
-    p_tune.add_argument("--schema", choices=tuple(sorted(RIME_SCHEMA_ALIASES.keys())), default=None, help="Switch pinned Rime schema (full/flypy/mspy/zrm/sogou/...).")
+    p_tune.add_argument("--page-size", type=int, choices=range(3, 11), metavar="3..10", default=None, help="Rime candidates per page (e.g. 6, 7, or 9).")
+    p_tune.add_argument("--schema", choices=ALL_SCHEMA_CHOICES, default=None, help="Switch Rime/Wanxiang layout (full/flypy/zrm/mspy/sogou/abc/jiajia/ziguang/gbpy/wxsp).")
     p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
+
+    # ui
+    p_ui = sub.add_parser("ui", help="Launch zero-dependency local Web UI (127.0.0.1) for diagnostics, setup builder, fix, tune & restore.")
+    p_ui.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="UI initial language (en|zh).")
+    p_ui.add_argument("--port", type=int, default=0, help="Local port on 127.0.0.1 (0 picks an available port automatically).")
+    p_ui.add_argument("--no-open", action="store_true", help="Do not auto-open the system web browser.")
 
     # update
     p_upd = sub.add_parser("update", help="Safely update upstream Rime dictionary while preserving user customizations.")
@@ -157,6 +189,89 @@ def _build_parser() -> argparse.ArgumentParser:
     p_apps.add_argument("--json", action="store_true", help="Output detected apps as JSON.")
 
     return parser
+
+
+def _prompt_choice(title: str, options: list[tuple[str, str]], default_idx: int = 0) -> str:
+    print(f"\n{title}")
+    for i, (_, label) in enumerate(options, start=1):
+        mark = " (default)" if i - 1 == default_idx else ""
+        print(f"  {i}. {label}{mark}")
+    try:
+        raw = input(f"Select [1-{len(options)}] (Enter={default_idx + 1}): ").strip()
+    except EOFError:
+        return options[default_idx][0]
+    if not raw:
+        return options[default_idx][0]
+    if raw.isdigit():
+        idx = int(raw) - 1
+        if 0 <= idx < len(options):
+            return options[idx][0]
+    for key, _ in options:
+        if raw.lower() == key.lower():
+            return key
+    return options[default_idx][0]
+
+
+def _run_interactive_setup_wizard(lang: str, rec_framework: str) -> tuple[str, str, str | None, str | None]:
+    fw_default = 0 if rec_framework == "fcitx5" else 1
+    fw = _prompt_choice(
+        "1) 选择输入法框架：" if lang == "zh" else "1) Choose IME framework:",
+        [
+            ("fcitx5", "Fcitx5（功能丰富，KDE/X11 首选）" if lang == "zh" else "Fcitx5 (feature-rich, ideal on KDE/X11)"),
+            ("ibus", "IBus（Ubuntu GNOME Wayland 原生最稳）" if lang == "zh" else "IBus (GNOME Wayland native)"),
+        ],
+        default_idx=fw_default,
+    )
+    eng_opts = [
+        ("rime", "Rime（中州韵：可选雾凇 / 万象）" if lang == "zh" else "Rime (rime-ice or Wanxiang)"),
+        ("pinyin", "内置拼音（零 YAML 省心版）" if lang == "zh" else "Native Pinyin (zero-YAML)"),
+    ]
+    if fw == "fcitx5":
+        eng_opts.extend(
+            [
+                ("mozc", "Mozc（日语）" if lang == "zh" else "Mozc (Japanese)"),
+                ("hangul", "Hangul（韩语）" if lang == "zh" else "Hangul (Korean)"),
+            ]
+        )
+    eng = _prompt_choice(
+        "2) 选择输入引擎：" if lang == "zh" else "2) Choose input engine:",
+        eng_opts,
+        default_idx=0,
+    )
+    if eng != "rime":
+        return fw, eng, None, None
+
+    rdict = _prompt_choice(
+        "3) 选择 Rime 词库方案：" if lang == "zh" else "3) Choose Rime dictionary:",
+        [
+            ("rime-ice", "雾凇拼音 (iDvel/rime-ice · GPL-3.0)" if lang == "zh" else "rime-ice (GPL-3.0)"),
+            ("wanxiang", "万象拼音 (amzxyz/rime_wanxiang · CC-BY-4.0)" if lang == "zh" else "rime_wanxiang / Wanxiang (CC-BY-4.0)"),
+        ],
+        default_idx=0,
+    )
+    schema_opts = [
+        ("full", "全拼" if lang == "zh" else "Full Pinyin"),
+        ("flypy", "小鹤双拼 (flypy)" if lang == "zh" else "Xiaohe Double Pinyin (flypy)"),
+        ("zrm", "自然码 (zrm)" if lang == "zh" else "Ziranma Double Pinyin (zrm)"),
+        ("mspy", "微软双拼 (mspy)" if lang == "zh" else "Microsoft Double Pinyin (mspy)"),
+        ("sogou", "搜狗双拼 (sogou)" if lang == "zh" else "Sogou Double Pinyin (sogou)"),
+        ("abc", "智能 ABC (abc)" if lang == "zh" else "ABC Double Pinyin (abc)"),
+        ("jiajia", "拼音加加 (jiajia)" if lang == "zh" else "Jiajia Double Pinyin (jiajia)"),
+        ("ziguang", "紫光双拼 (ziguang)" if lang == "zh" else "Ziguang Double Pinyin (ziguang)"),
+    ]
+    if rdict == "wanxiang":
+        schema_opts.extend(
+            [
+                ("gbpy", "国标双拼 (gbpy)" if lang == "zh" else "GB Double Pinyin (gbpy)"),
+                ("wxsp", "万象双拼 (wxsp)" if lang == "zh" else "Wanxiang Double Pinyin (wxsp)"),
+            ]
+        )
+    schema = _prompt_choice(
+        "4) 选择全拼 / 双拼布局：" if lang == "zh" else "4) Choose Full / Double Pinyin layout:",
+        schema_opts,
+        default_idx=0,
+    )
+    return fw, eng, rdict, schema
 
 
 def cmd_doctor(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
@@ -254,15 +369,35 @@ def cmd_restore(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
 
 def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
-    preset, steps = build_setup_plan(
-        snap,
-        preset_id=args.preset,
-        mirror=args.mirror,
-        include_optional=args.optional,
-        all_schemas=args.all_schemas,
-        schema=args.schema,
-        with_grammar=args.with_grammar,
-    )
+    framework = args.framework
+    engine = args.engine
+    rime_dict = args.rime_dict
+    schema = args.schema
+    preset_id = args.preset
+
+    if args.interactive:
+        rec_id = recommend_preset(snap)[0]
+        rec_fw = PRESETS[rec_id].framework
+        framework, engine, rime_dict, schema = _run_interactive_setup_wizard(lang, rec_fw)
+        preset_id = None
+
+    try:
+        preset, steps = build_setup_plan(
+            snap,
+            preset_id=preset_id,
+            mirror=args.mirror,
+            include_optional=args.optional,
+            all_schemas=args.all_schemas,
+            schema=schema,
+            with_grammar=args.with_grammar,
+            framework=framework,
+            engine=engine,
+            rime_dict=rime_dict,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
     print(render_setup_plan(preset, steps, lang=lang))
     if args.dry_run:
         print("\n" + t("dry_run_notice", lang))
@@ -281,14 +416,12 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             print("Aborted." if lang == "en" else "已取消。")
             return 0
 
-    # Pre-snapshot all user config files and gsettings that setup + post-fix will touch
-    # into ONE atomic backup snapshot so a single `imedoc restore latest` rolls everything back.
     pre_targets: list[Path] = []
     gs_keys: list[tuple[str, str]] = []
     for st in steps:
         if st.kind == "im-config":
             pre_targets.append(snap.home_dir / ".xinputrc")
-        elif st.kind in {"rime-default-custom", "rime-grammar-custom"}:
+        elif st.kind in {"rime-default-custom", "rime-wanxiang-custom", "rime-grammar-custom"}:
             pre_targets.append(Path(st.command[1]))
         elif st.kind == "gsettings" and len(st.command) >= 4:
             gs_keys.append((st.command[2], st.command[3]))
@@ -319,7 +452,6 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             return 1
 
     if not args.no_fix:
-        # Re-probe and automatically apply matching profile, autostart, env, and desktop app fixes
         fresh_snap = probe.collect()
         fix_actions = plan_fixes(
             fresh_snap,
@@ -350,6 +482,16 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     return 0
 
 
+def cmd_ui(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    return serve_ui(
+        probe,
+        host="127.0.0.1",
+        port=args.port,
+        lang=lang,
+        open_browser=not args.no_open,
+    )
+
+
 def cmd_presets(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     rec_id, rec_en, rec_zh = recommend_preset(snap)
@@ -358,6 +500,12 @@ def cmd_presets(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             json.dumps(
                 {
                     "recommended": rec_id,
+                    "composable": {
+                        "frameworks": list(FRAMEWORKS),
+                        "engines": list(ENGINES),
+                        "rime_dicts": ["rime-ice", "wanxiang"],
+                        "schemas": list(ALL_SCHEMA_CHOICES),
+                    },
                     "presets": {k: v.to_dict() for k, v in PRESETS.items()},
                 },
                 indent=2,
@@ -375,6 +523,12 @@ def cmd_presets(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print(f"  {pid:<18} [{p.framework}/{p.language_group}]{mark}")
         print(f"    {name}")
         print(f"    {summary}\n")
+    combo_tip = (
+        "提示：也支持自由组合参数，例如 `imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy`，或运行 `imedoc ui` 打开本地可视化界面。"
+        if lang == "zh"
+        else "Tip: You can also compose flags freely, e.g. `imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy`, or launch `imedoc ui`."
+    )
+    print(combo_tip)
     return 0
 
 
@@ -408,17 +562,21 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print(hint)
         return 0
 
-    actions = plan_tune_actions(
-        snap,
-        layout=args.layout,
-        font=args.font,
-        per_screen_dpi=args.hidpi,
-        theme=args.theme,
-        hotkey=args.hotkey,
-        page_size=args.page_size,
-        schema=args.schema,
-    )
-    ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
+    try:
+        actions = plan_tune_actions(
+            snap,
+            layout=args.layout,
+            font=args.font,
+            per_screen_dpi=args.hidpi,
+            theme=args.theme,
+            hotkey=args.hotkey,
+            page_size=args.page_size,
+            schema=args.schema,
+        )
+        ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
     if snap.active_framework == "ibus" and (args.hidpi is not None or args.theme is not None):
         note = (
@@ -458,7 +616,6 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print(t("fixes_applied", lang, count=len(written)))
     print(t("restore_hint", lang, backup_id=backup_id))
 
-    # Re-compile Rime if default.custom.yaml changed
     if any(a.category == "rime" for a in actions) and shutil.which("rime_deployer"):
         rdir = rime_user_dir(snap.active_framework, snap.home_dir)
         build_dir = rdir / "build"
@@ -549,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
         "restore": cmd_restore,
         "setup": cmd_setup,
         "tune": cmd_tune,
+        "ui": cmd_ui,
         "update": cmd_update,
         "self-update": cmd_self_update,
         "uninstall": cmd_uninstall,

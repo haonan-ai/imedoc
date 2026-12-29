@@ -57,6 +57,12 @@ imedoc doctor
 # Installs packages + upstream dict + pre-compiles Rime + writes fcitx5/GNOME config + fixes desktop apps
 imedoc setup
 
+# Composable stack: pick framework + engine + Rime dict (rime-ice / wanxiang) + Full/Double Pinyin
+imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy
+# Or launch the interactive terminal wizard / local Web UI (127.0.0.1, zero external requests):
+imedoc setup -i
+imedoc ui
+
 # Optional: Double Pinyin + Wanxiang open grammar model (CC-BY-4.0) for stronger long-sentence accuracy
 imedoc setup --schema flypy --with-grammar
 

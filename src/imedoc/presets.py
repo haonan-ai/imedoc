@@ -1,4 +1,4 @@
-"""Declarative setup presets and smart environment-aware recommender."""
+"""Declarative setup presets, composable stack resolver, and environment-aware recommender."""
 
 from __future__ import annotations
 
@@ -17,6 +17,21 @@ RIME_WANXIANG_UPSTREAM = UpstreamSource(
     license="CC-BY-4.0",
     target_subpath="rime",
 )
+
+FRAMEWORKS: tuple[str, ...] = ("fcitx5", "ibus")
+ENGINES: tuple[str, ...] = ("rime", "pinyin", "mozc", "hangul")
+RIME_DICTS: tuple[str, ...] = ("rime-ice", "wanxiang")
+
+RIME_DICT_ALIASES: dict[str, str] = {
+    "rime-ice": "rime-ice",
+    "rime_ice": "rime-ice",
+    "ice": "rime-ice",
+    "雾凇": "rime-ice",
+    "wanxiang": "wanxiang",
+    "rime-wanxiang": "wanxiang",
+    "rime_wanxiang": "wanxiang",
+    "万象": "wanxiang",
+}
 
 PRESETS: dict[str, SetupPreset] = {
     "gnome-ibus-rime": SetupPreset(
@@ -60,6 +75,86 @@ PRESETS: dict[str, SetupPreset] = {
         post_notes_zh=(
             "注销并重新登录即可直接打字——GNOME 输入源（`ibus`/`rime`）与雾凇词库均已自动配置并预编译！",
             "按 Super+Space 切换输入源，或在 Rime 中文状态下轻按左 Shift 快速切中/英文。",
+        ),
+    ),
+    "ibus-wanxiang": SetupPreset(
+        preset_id="ibus-wanxiang",
+        name_en="IBus + Rime + rime-wanxiang (GNOME Wayland + Wanxiang Pinyin)",
+        name_zh="IBus + Rime + 万象拼音（GNOME Wayland 稳态 + 万象词库/双拼）",
+        summary_en="GNOME-native IBus + Rime paired with Wanxiang Pinyin (CC-BY-4.0), including Lua & octagram grammar plugins.",
+        summary_zh="GNOME 原生 IBus + Rime 搭配万象拼音（CC-BY-4.0），支持全拼与小鹤/自然码/微软等双拼并补齐 Lua/语法插件。",
+        framework="ibus",
+        language_group="zh",
+        apt_packages=(
+            "ibus",
+            "ibus-rime",
+            "librime-plugin-lua",
+            "librime-plugin-octagram",
+            "im-config",
+            "fonts-noto-cjk",
+        ),
+        pacman_packages=(
+            "ibus",
+            "ibus-rime",
+            "librime",
+            "noto-fonts-cjk",
+        ),
+        dnf_packages=(
+            "ibus",
+            "ibus-rime",
+            "librime-lua",
+            "google-noto-sans-cjk-fonts",
+        ),
+        zypper_packages=(
+            "ibus",
+            "ibus-rime",
+            "librime-lua",
+            "google-noto-sans-cjk-fonts",
+        ),
+        upstream_sources=(RIME_WANXIANG_UPSTREAM,),
+        post_notes_en=(
+            "Log out and log back in — GNOME Input Sources (`ibus`/`rime`) and Wanxiang Pinyin are already configured!",
+            "Inside Wanxiang you can also type `/flypy`, `/zrm`, `/mspy`, or `/pinyin` anytime to live-switch layouts.",
+        ),
+        post_notes_zh=(
+            "注销并重新登录即可直接打字——GNOME 输入源（`ibus`/`rime`）与万象拼音均已自动配置并预编译！",
+            "在万象拼音输入栏中也可随时键入 `/flypy`、`/zrm`、`/mspy`、`/pinyin` 快速切换双拼/全拼。",
+        ),
+    ),
+    "ibus-pinyin": SetupPreset(
+        preset_id="ibus-pinyin",
+        name_en="IBus + LibPinyin (Zero-YAML GNOME Native Pinyin)",
+        name_zh="IBus + 智能拼音（零 YAML GNOME 原生省心版）",
+        summary_en="Stock IBus + ibus-libpinyin Chinese Pinyin with zero Rime YAML configuration.",
+        summary_zh="无需折腾 Rime YAML，直接使用 GNOME 原生 IBus + libpinyin 拼音引擎。",
+        framework="ibus",
+        language_group="zh",
+        apt_packages=(
+            "ibus",
+            "ibus-libpinyin",
+            "im-config",
+            "fonts-noto-cjk",
+        ),
+        pacman_packages=(
+            "ibus",
+            "ibus-libpinyin",
+            "noto-fonts-cjk",
+        ),
+        dnf_packages=(
+            "ibus",
+            "ibus-libpinyin",
+            "google-noto-sans-cjk-fonts",
+        ),
+        zypper_packages=(
+            "ibus",
+            "ibus-libpinyin",
+            "google-noto-sans-cjk-fonts",
+        ),
+        post_notes_en=(
+            "Log out and log back in — IBus + Intelligent Pinyin is ready to use!",
+        ),
+        post_notes_zh=(
+            "注销并重新登录即可直接使用 IBus 智能拼音！",
         ),
     ),
     "fcitx5-rime": SetupPreset(
@@ -129,7 +224,7 @@ PRESETS: dict[str, SetupPreset] = {
         name_en="Fcitx5 + Rime + rime-wanxiang (Grammar Model Enhanced)",
         name_zh="Fcitx5 + Rime + 万象拼音（长句语法模型增强版）",
         summary_en="Fcitx5 + Rime paired with Wanxiang Pinyin (CC-BY-4.0), including librime-plugin-lua and librime-plugin-octagram.",
-        summary_zh="Fcitx5 + Rime 搭配万象拼音（CC-BY-4.0），自动补齐 `librime-plugin-lua` 与 `librime-plugin-octagram` 语法模型插件。",
+        summary_zh="Fcitx5 + Rime 搭配万象拼音（CC-BY-4.0），支持全拼/小鹤/自然码等双拼，并自动补齐 `librime-plugin-lua` 与 `librime-plugin-octagram` 语法模型插件。",
         framework="fcitx5",
         language_group="zh",
         fcitx5_im_name="rime",
@@ -174,11 +269,11 @@ PRESETS: dict[str, SetupPreset] = {
         upstream_sources=(RIME_WANXIANG_UPSTREAM,),
         post_notes_en=(
             "Log out and log back in — Fcitx5 + Rime (Wanxiang) is pre-configured and pre-compiled!",
-            "For full grammar prediction, download the optional upstream `.gram` file from amzxyz/RIME-LMDG into ~/.local/share/fcitx5/rime/.",
+            "Use `--schema flypy` (or type `/flypy`, `/zrm`, `/mspy` inside Wanxiang) for Double Pinyin; add `--with-grammar` for the ~366 MB grammar model.",
         ),
         post_notes_zh=(
             "注销重新登录即可直接打字——Fcitx5 与万象拼音已自动配置并预编译！",
-            "如需完整长句语法模型，可按上游说明从 `amzxyz/RIME-LMDG` 下载 `.gram` 模型放入 `~/.local/share/fcitx5/rime/`。",
+            "加 `--schema flypy`（或在输入栏键入 `/flypy`、`/zrm`、`/mspy`）即可切换小鹤/自然码/微软双拼；加 `--with-grammar` 可一并下载长句语法模型。",
         ),
     ),
     "fcitx5-pinyin": SetupPreset(
@@ -326,22 +421,91 @@ PRESETS: dict[str, SetupPreset] = {
 }
 
 
+def normalize_rime_dict(name: str | None) -> str | None:
+    if name is None:
+        return None
+    key = name.strip().lower()
+    if key not in RIME_DICT_ALIASES:
+        valid = ", ".join(RIME_DICTS)
+        raise ValueError(f"Unknown Rime dictionary '{name}'. Valid choices: {valid}")
+    return RIME_DICT_ALIASES[key]
+
+
+def resolve_composable_preset(
+    snapshot: SystemSnapshot,
+    *,
+    preset_id: str | None = None,
+    framework: str | None = None,
+    engine: str | None = None,
+    rime_dict: str | None = None,
+) -> str:
+    """Resolve explicit `--framework` / `--engine` / `--dict` flags into a canonical preset_id."""
+    if preset_id and any(v is not None for v in (framework, engine, rime_dict)):
+        raise ValueError("Cannot combine --preset with --framework/--engine/--dict; choose one style.")
+    if preset_id:
+        if preset_id not in PRESETS:
+            raise ValueError(f"Unknown preset: {preset_id}. Available: {', '.join(sorted(PRESETS))}")
+        return preset_id
+
+    rec_id = recommend_preset(snapshot)[0]
+    if framework is None and engine is None and rime_dict is None:
+        return rec_id
+
+    rec_preset = PRESETS[rec_id]
+    fw = (framework or rec_preset.framework).strip().lower()
+    if fw not in FRAMEWORKS:
+        raise ValueError(f"Unsupported framework '{framework}'. Valid choices: {', '.join(FRAMEWORKS)}")
+
+    norm_dict = normalize_rime_dict(rime_dict)
+    eng = (engine or "rime").strip().lower()
+    if eng not in ENGINES:
+        raise ValueError(f"Unsupported engine '{engine}'. Valid choices: {', '.join(ENGINES)}")
+
+    if norm_dict is not None and eng != "rime":
+        raise ValueError(f"--dict {norm_dict} only applies when --engine rime (got --engine {eng}).")
+
+    if eng == "rime":
+        chosen_dict = norm_dict or "rime-ice"
+        table = {
+            ("fcitx5", "rime-ice"): "fcitx5-rime",
+            ("fcitx5", "wanxiang"): "fcitx5-wanxiang",
+            ("ibus", "rime-ice"): "gnome-ibus-rime",
+            ("ibus", "wanxiang"): "ibus-wanxiang",
+        }
+        return table[(fw, chosen_dict)]
+
+    if eng == "pinyin":
+        return "fcitx5-pinyin" if fw == "fcitx5" else "ibus-pinyin"
+
+    if eng == "mozc":
+        if fw != "fcitx5":
+            raise ValueError("Engine 'mozc' is currently mapped to --framework fcitx5 (preset: ja-mozc).")
+        return "ja-mozc"
+
+    if eng == "hangul":
+        if fw != "fcitx5":
+            raise ValueError("Engine 'hangul' is currently mapped to --framework fcitx5 (preset: ko-hangul).")
+        return "ko-hangul"
+
+    return rec_id
+
+
 def recommend_preset(snapshot: SystemSnapshot) -> tuple[str, str, str]:
     """Recommend the best preset_id based on desktop environment & display protocol."""
     if snapshot.desktop == "gnome" and snapshot.session_type == "wayland":
         return (
             "gnome-ibus-rime",
             "Ubuntu/GNOME Wayland integrates natively with IBus without Mutter input-method-v2 conflicts",
-            "当前为 GNOME + Wayland，IBus 原生集成最稳且无 Mutter 协议冲突；若偏好 Fcitx5 皮肤/插件可选 `fcitx5-rime`",
+            "当前为 GNOME + Wayland，IBus 原生集成最稳且无 Mutter 协议冲突；若偏好 Fcitx5 皮肤/插件可选 `fcitx5-rime` 或 `fcitx5-wanxiang`",
         )
     if snapshot.desktop in {"kde", "sway", "hyprland"}:
         return (
             "fcitx5-rime",
             f"{snapshot.desktop.upper()} supports native Wayland input-method-v2, making Fcitx5 + rime-ice ideal",
-            f"{snapshot.desktop.upper()} 原生支持 Wayland input-method-v2，Fcitx5 + 雾凇拼音体验最佳",
+            f"{snapshot.desktop.upper()} 原生支持 Wayland input-method-v2，Fcitx5 + 雾凇/万象拼音体验最佳",
         )
     return (
         "fcitx5-rime",
         "Fcitx5 + Rime (rime-ice) provides the strongest local Chinese input experience with GUI configuration",
-        "Fcitx5 + 雾凇拼音在当前桌面环境下兼顾词库质量、图形化配置与隐私安全",
+        "Fcitx5 + 雾凇/万象拼音在当前桌面环境下兼顾词库质量、图形化配置与隐私安全",
     )

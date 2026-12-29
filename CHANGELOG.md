@@ -2,6 +2,16 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.13.0] - 2026-12-29
+
+### Added
+- **Composable IME stack setup (`--framework` + `--engine` + `--dict` + `--schema` & `-i`/`--interactive` wizard)** (closes #1):
+  - Freely combine framework (`fcitx5` / `ibus`), engine (`rime` / `pinyin` / `mozc` / `hangul`), Rime dictionary (`rime-ice` 雾凇 / `wanxiang` 万象), and Full/Double Pinyin layout (`full`, `flypy`/`xiaohe`, `zrm`, `mspy`, `sogou`, `abc`, `jiajia`, `ziguang`, `gbpy`, `wxsp`), e.g. `imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy`.
+  - Added `ibus-wanxiang` and `ibus-pinyin` presets alongside `fcitx5-wanxiang`.
+  - Upstream-verified **Wanxiang (`amzxyz/rime_wanxiang`) `wanxiang.custom.yaml`** generator & lossless patcher (`speller/algebra/__patch: [wanxiang_algebra:/base/小鹤双拼, wanxiang_algebra:/26jian]`) in both `imedoc setup` and `imedoc tune --schema`.
+- **Zero-dependency local Web UI (`imedoc ui`)** (closes #1):
+  - Pure Python stdlib loopback server (`127.0.0.1`, ephemeral port, strict CSP, per-session CSRF token, zero external requests) providing interactive tabs for **Diagnostics (Doctor)**, **Composable Setup Builder**, **Fix & Tune with live unified diff**, and **SHA-256 Backup Restore**.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added

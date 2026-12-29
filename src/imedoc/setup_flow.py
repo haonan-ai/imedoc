@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from .backup import create_backup
 from .models import SetupPreset, SystemSnapshot
-from .presets import PRESETS, recommend_preset
+from .presets import PRESETS, resolve_composable_preset
 from .tuner import (
     WANXIANG_GRAM_FILENAME,
     WANXIANG_GRAM_LICENSE,
@@ -19,13 +19,15 @@ from .tuner import (
     compute_gnome_input_sources,
     format_gsettings_sources,
     patch_rime_default_custom,
+    patch_wanxiang_custom,
     resolve_rime_schema,
+    resolve_wanxiang_algebra,
 )
 
 
 @dataclass(frozen=True)
 class SetupStep:
-    kind: str         # "apt", "im-config", "git-clone", "note"
+    kind: str         # "apt", "im-config", "git-clone", "rime-default-custom", "rime-wanxiang-custom", etc.
     command: tuple[str, ...]
     description_en: str
     description_zh: str
@@ -60,12 +62,19 @@ def build_setup_plan(
     all_schemas: bool = False,
     schema: str | None = None,
     with_grammar: bool = False,
+    *,
+    framework: str | None = None,
+    engine: str | None = None,
+    rime_dict: str | None = None,
 ) -> tuple[SetupPreset, list[SetupStep]]:
     """Build an explicit, auditable list of setup commands without mutating anything."""
-    chosen_id = preset_id or recommend_preset(snapshot)[0]
-    if chosen_id not in PRESETS:
-        raise ValueError(f"Unknown preset: {chosen_id}. Available: {', '.join(sorted(PRESETS))}")
-
+    chosen_id = resolve_composable_preset(
+        snapshot,
+        preset_id=preset_id,
+        framework=framework,
+        engine=engine,
+        rime_dict=rime_dict,
+    )
     preset = PRESETS[chosen_id]
     steps: list[SetupStep] = []
     pm = snapshot.pkg_manager
@@ -116,7 +125,6 @@ def build_setup_plan(
                 )
             )
     else:
-        # 0. Clean residual legacy fcitx4 config packages (`rc` state) if present
         legacy_residual = [p for p in ("fcitx-bin", "fcitx") if snapshot.has_residual(p)]
         if legacy_residual:
             steps.append(
@@ -135,7 +143,6 @@ def build_setup_plan(
         if with_grammar and "librime-plugin-octagram" not in pkgs:
             pkgs.append("librime-plugin-octagram")
 
-        # Filter out already-installed apt packages to keep the command minimal
         missing_pkgs = [p for p in pkgs if not snapshot.is_installed(p)]
         if missing_pkgs:
             steps.append(
@@ -157,7 +164,6 @@ def build_setup_plan(
                 )
             )
 
-        # Switch im-config framework (Debian/Ubuntu only)
         if snapshot.im_config_active != preset.framework:
             steps.append(
                 SetupStep(
@@ -171,7 +177,6 @@ def build_setup_plan(
 
     # Upstream open-source Rime dictionary/schema cloning (never bundled in imedoc!)
     existing_markers = set(snapshot.rime_dirs.get(preset.framework, []))
-    chosen_schema = resolve_rime_schema(schema)
     for src in preset.upstream_sources:
         dest = rime_user_dir(preset.framework, snapshot.home_dir)
         expected_marker = "rime-wanxiang" if "wanxiang" in src.url else "rime-ice"
@@ -186,53 +191,92 @@ def build_setup_plan(
                     requires_sudo=False,
                 )
             )
-        # Lock chosen schema (default Full Pinyin rime_ice, or Double Pinyin via --schema)
+
         default_custom = dest / "default.custom.yaml"
-        needs_custom = (
-            expected_marker == "rime-ice"
-            and not all_schemas
-            and (schema is not None or not default_custom.is_file())
-        )
-        if needs_custom:
-            steps.append(
-                SetupStep(
-                    kind="rime-default-custom",
-                    command=("write", str(default_custom), chosen_schema),
-                    description_en=f"Pin `{chosen_schema}` as clean default schema in {default_custom}",
-                    description_zh=f"写入 {default_custom} 锁定 `{chosen_schema}` 为默认方案（防误切多余方案）",
-                    requires_sudo=False,
-                )
-            )
-
-        # Optional Wanxiang open grammar model (--with-grammar, CC-BY-4.0)
+        needs_custom = False
         needs_grammar_patch = False
-        if with_grammar:
-            gram_path = dest / WANXIANG_GRAM_FILENAME
-            if not gram_path.is_file():
-                gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=mirror)
+
+        if expected_marker == "rime-wanxiang":
+            algebra_name = resolve_wanxiang_algebra(schema)
+            if not all_schemas and not default_custom.is_file():
+                needs_custom = True
                 steps.append(
                     SetupStep(
-                        kind="download-gram",
-                        command=("curl", "-fL", "--progress-bar", "-o", str(gram_path), gram_url),
-                        description_en=f"Download Wanxiang open grammar model [{WANXIANG_GRAM_LICENSE}] (~366 MB) to {gram_path}",
-                        description_zh=f"下载万象开源语法模型 [{WANXIANG_GRAM_LICENSE}]（约 366 MB）至 {gram_path}",
+                        kind="rime-default-custom",
+                        command=("write", str(default_custom), "wanxiang"),
+                        description_en=f"Pin `wanxiang` as default Rime schema in {default_custom}",
+                        description_zh=f"写入 {default_custom} 启用万象拼音（`wanxiang`）为默认方案",
                         requires_sudo=False,
                     )
                 )
-            schema_custom = dest / f"{chosen_schema}.custom.yaml"
-            if not schema_custom.is_file():
-                needs_grammar_patch = True
+            wx_custom = dest / "wanxiang.custom.yaml"
+            if schema is not None or not wx_custom.is_file():
+                needs_custom = True
                 steps.append(
                     SetupStep(
-                        kind="rime-grammar-custom",
-                        command=("write", str(schema_custom)),
-                        description_en=f"Enable Wanxiang octagram grammar model in {schema_custom}",
-                        description_zh=f"在 {schema_custom} 中启用万象长句语法模型",
+                        kind="rime-wanxiang-custom",
+                        command=("write", str(wx_custom), algebra_name),
+                        description_en=f"Configure Wanxiang layout `{algebra_name}` in {wx_custom}",
+                        description_zh=f"写入 {wx_custom} 启用万象拼音方案：`{algebra_name}`",
+                        requires_sudo=False,
+                    )
+                )
+            if with_grammar:
+                gram_path = dest / WANXIANG_GRAM_FILENAME
+                if not gram_path.is_file():
+                    gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=mirror)
+                    steps.append(
+                        SetupStep(
+                            kind="download-gram",
+                            command=("curl", "-fL", "--progress-bar", "-o", str(gram_path), gram_url),
+                            description_en=f"Download Wanxiang open grammar model [{WANXIANG_GRAM_LICENSE}] (~366 MB) to {gram_path}",
+                            description_zh=f"下载万象开源语法模型 [{WANXIANG_GRAM_LICENSE}]（约 366 MB）至 {gram_path}",
+                            requires_sudo=False,
+                        )
+                    )
+        else:
+            chosen_schema = resolve_rime_schema(schema)
+            needs_custom = (
+                not all_schemas
+                and (schema is not None or not default_custom.is_file())
+            )
+            if needs_custom:
+                steps.append(
+                    SetupStep(
+                        kind="rime-default-custom",
+                        command=("write", str(default_custom), chosen_schema),
+                        description_en=f"Pin `{chosen_schema}` as clean default schema in {default_custom}",
+                        description_zh=f"写入 {default_custom} 锁定 `{chosen_schema}` 为默认方案（防误切多余方案）",
                         requires_sudo=False,
                     )
                 )
 
-        # Pre-compile Rime dictionaries so user doesn't have to click Deploy manually
+            if with_grammar:
+                gram_path = dest / WANXIANG_GRAM_FILENAME
+                if not gram_path.is_file():
+                    gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=mirror)
+                    steps.append(
+                        SetupStep(
+                            kind="download-gram",
+                            command=("curl", "-fL", "--progress-bar", "-o", str(gram_path), gram_url),
+                            description_en=f"Download Wanxiang open grammar model [{WANXIANG_GRAM_LICENSE}] (~366 MB) to {gram_path}",
+                            description_zh=f"下载万象开源语法模型 [{WANXIANG_GRAM_LICENSE}]（约 366 MB）至 {gram_path}",
+                            requires_sudo=False,
+                        )
+                    )
+                schema_custom = dest / f"{chosen_schema}.custom.yaml"
+                if not schema_custom.is_file():
+                    needs_grammar_patch = True
+                    steps.append(
+                        SetupStep(
+                            kind="rime-grammar-custom",
+                            command=("write", str(schema_custom)),
+                            description_en=f"Enable Wanxiang octagram grammar model in {schema_custom}",
+                            description_zh=f"在 {schema_custom} 中启用万象长句语法模型",
+                            requires_sudo=False,
+                        )
+                    )
+
         build_dir = dest / "build"
         has_compiled = build_dir.is_dir() and any(p.suffix == ".yaml" for p in build_dir.iterdir())
         if not has_compiled or needs_custom or needs_grammar_patch:
@@ -246,7 +290,6 @@ def build_setup_plan(
                 )
             )
 
-    # GNOME gsettings input-sources sync (zero-click gnome-ibus-rime + clean stale IBus on fcitx5)
     if snapshot.desktop == "gnome" and snapshot.gnome_input_sources:
         desired_sources = compute_gnome_input_sources(snapshot.gnome_input_sources, preset.framework)
         if desired_sources != snapshot.gnome_input_sources:
@@ -321,7 +364,6 @@ def execute_setup_plan(
         if st.kind == "git-clone":
             dest = Path(st.command[-1])
             if dest.exists():
-                # Move existing user Rime dir aside cleanly rather than deleting it
                 backup_target = dest.parent / f"{dest.name}.bak-imedoc"
                 idx = 1
                 while backup_target.exists():
@@ -341,6 +383,15 @@ def execute_setup_plan(
             target.parent.mkdir(parents=True, exist_ok=True)
             orig = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else None
             target.write_text(patch_rime_default_custom(orig, schema_id=schema_id), encoding="utf-8")
+            continue
+        elif st.kind == "rime-wanxiang-custom":
+            target = Path(st.command[1])
+            algebra_name = st.command[2] if len(st.command) > 2 else "全拼"
+            if create_step_backups:
+                create_backup([target], tag="setup-wanxiang-schema", home_dir=home)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            orig = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else None
+            target.write_text(patch_wanxiang_custom(orig, algebra_name=algebra_name), encoding="utf-8")
             continue
         elif st.kind == "rime-grammar-custom":
             target = Path(st.command[1])

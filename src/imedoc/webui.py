@@ -1,0 +1,731 @@
+"""Zero-dependency, strict-CSP, CSRF-protected local Web UI for `imedoc ui`."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import secrets
+import shlex
+import shutil
+import subprocess
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from . import __version__
+from .backup import list_backups, restore_backup, snapshot_gsettings_keys
+from .doctor import render_doctor_html, run_diagnostics
+from .fixer import apply_fixes, format_diff_preview, plan_fixes
+from .presets import recommend_preset
+from .probe import SystemProbe
+from .setup_flow import build_setup_plan, render_setup_plan, rime_user_dir
+from .tuner import (
+    apply_gnome_input_sources,
+    plan_ibus_gsettings_tune,
+    plan_tune_actions,
+)
+
+CSP_HEADER = (
+    "default-src 'none'; "
+    "style-src 'unsafe-inline'; "
+    "script-src 'unsafe-inline'; "
+    "connect-src 'self'; "
+    "img-src 'self' data:; "
+    "base-uri 'none'; "
+    "form-action 'self'"
+)
+
+
+def _build_cli_command(payload: dict[str, Any]) -> str:
+    parts = ["imedoc", "setup"]
+    fw = str(payload.get("framework") or "").strip()
+    eng = str(payload.get("engine") or "").strip()
+    rdict = str(payload.get("rime_dict") or "").strip()
+    schema = str(payload.get("schema") or "").strip()
+    mirror = str(payload.get("mirror") or "").strip()
+    if fw:
+        parts.extend(["--framework", fw])
+    if eng:
+        parts.extend(["--engine", eng])
+    if eng == "rime" and rdict:
+        parts.extend(["--dict", rdict])
+    if eng == "rime" and schema:
+        parts.extend(["--schema", schema])
+    if eng == "rime" and payload.get("with_grammar"):
+        parts.append("--with-grammar")
+    if mirror:
+        parts.extend(["--mirror", mirror])
+    return " ".join(shlex.quote(p) for p in parts)
+
+
+def render_ui_html(token: str, lang: str = "zh") -> str:
+    """Return the self-contained offline local Web UI HTML with embedded CSRF token."""
+    init_lang = "zh" if lang == "zh" else "en"
+    return f"""<!doctype html>
+<html lang="{init_lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{CSP_HEADER}">
+<link rel="icon" href="data:,">
+<title>imedoc v{__version__} — Linux CJK IME UI</title>
+<style>
+:root {{
+  --bg:#0f172a; --card:#1e293b; --card2:#0b1220; --text:#e2e8f0; --muted:#94a3b8;
+  --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --border:#334155;
+}}
+@media (prefers-color-scheme: light) {{
+  :root {{
+    --bg:#f8fafc; --card:#ffffff; --card2:#f1f5f9; --text:#0f172a; --muted:#475569;
+    --accent:#0284c7; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --border:#cbd5e1;
+  }}
+}}
+* {{ box-sizing:border-box; }}
+body {{ margin:0; font-family:system-ui,-apple-system,"Noto Sans CJK SC",sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }}
+.wrap {{ max-width:1040px; margin:0 auto; padding:20px 16px 48px; }}
+header {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }}
+h1 {{ margin:0; font-size:20px; }}
+.sub {{ color:var(--muted); font-size:13px; }}
+.tabs {{ display:flex; gap:8px; border-bottom:1px solid var(--border); margin-bottom:16px; flex-wrap:wrap; }}
+.tab {{ background:none; border:none; border-bottom:2px solid transparent; color:var(--muted); padding:10px 14px; font-size:14px; font-weight:600; cursor:pointer; }}
+.tab.active {{ color:var(--accent); border-bottom-color:var(--accent); }}
+.panel {{ display:none; }}
+.panel.active {{ display:block; }}
+.card {{ background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:14px; }}
+.grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }}
+.kv {{ background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; }}
+.kv .k {{ font-size:12px; color:var(--muted); }}
+.kv .v {{ font-size:14px; font-weight:600; word-break:break-word; }}
+.row {{ display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:12px; }}
+label {{ display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); min-width:160px; }}
+select, input[type="text"], input[type="number"] {{
+  background:var(--card2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font-size:14px;
+}}
+.chk {{ flex-direction:row; align-items:center; gap:6px; min-width:auto; padding-bottom:6px; color:var(--text); }}
+button.btn {{
+  background:var(--accent); color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size:14px; font-weight:600; cursor:pointer;
+}}
+button.btn.sec {{ background:var(--card2); color:var(--text); border:1px solid var(--border); }}
+button.btn.warn {{ background:var(--warn); color:#111; }}
+button.btn:disabled {{ opacity:0.55; cursor:not-allowed; }}
+.badge {{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; margin-right:8px; }}
+.b-ERROR {{ background:var(--err); color:#fff; }}
+.b-WARN {{ background:var(--warn); color:#111; }}
+.b-OK {{ background:var(--ok); color:#fff; }}
+.b-INFO {{ background:var(--accent); color:#fff; }}
+.finding {{ border-top:1px solid var(--border); padding:10px 0; }}
+.finding:first-child {{ border-top:none; padding-top:0; }}
+pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; font-size:12.5px; white-space:pre-wrap; word-break:break-word; }}
+.cmd-box {{ display:flex; gap:8px; align-items:center; background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; font-family:monospace; font-size:13px; }}
+.cmd-box code {{ flex:1; word-break:break-all; }}
+.status {{ font-size:13px; color:var(--muted); margin-top:8px; min-height:20px; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>imedoc v{__version__} <span class="sub" id="hdr-sub">Linux 中文/CJK 输入法可视化控制台（纯本地 127.0.0.1）</span></h1>
+    </div>
+    <div class="row" style="margin:0;">
+      <button class="btn sec" id="btn-lang" type="button">EN / 中文</button>
+      <a class="btn sec" href="/api/doctor.html" target="_blank" rel="noopener" style="text-decoration:none;" id="btn-export">导出 HTML 报告</a>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="doctor" id="t-doctor">体检诊断</button>
+    <button class="tab" data-tab="setup" id="t-setup">组合方案向导</button>
+    <button class="tab" data-tab="fix" id="t-fix">一键修复 & 调优</button>
+    <button class="tab" data-tab="restore" id="t-restore">快照回滚</button>
+  </nav>
+
+  <section class="panel active" id="panel-doctor">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong id="lbl-env">系统环境摘要</strong>
+        <button class="btn" id="btn-refresh" type="button">重新体检</button>
+      </div>
+      <div class="grid" id="env-grid"></div>
+    </div>
+    <div class="card">
+      <strong id="lbl-findings">诊断结果</strong>
+      <div id="findings-list" style="margin-top:10px;"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-setup">
+    <div class="card">
+      <strong id="lbl-combo">自由组合：输入法框架 + 引擎 + 词库 + 全拼/双拼方案</strong>
+      <p class="sub" id="lbl-combo-hint">例：Fcitx5 + Rime + 万象拼音 + 小鹤双拼（生成可审计 Dry-Run 计划与一键终端命令，不偷偷执行 sudo）。</p>
+      <div class="row">
+        <label><span data-i18n="fw">输入法框架</span>
+          <select id="sel-fw">
+            <option value="fcitx5">Fcitx5（功能全 / KDE & X11 首选）</option>
+            <option value="ibus">IBus（Ubuntu GNOME Wayland 原生最稳）</option>
+          </select>
+        </label>
+        <label><span data-i18n="eng">输入引擎</span>
+          <select id="sel-eng">
+            <option value="rime">Rime（中州韵：雾凇 / 万象）</option>
+            <option value="pinyin">内置拼音（零 YAML 省心版）</option>
+            <option value="mozc">Mozc（日语 / Fcitx5）</option>
+            <option value="hangul">Hangul（韩语 / Fcitx5）</option>
+          </select>
+        </label>
+        <label id="wrap-dict"><span data-i18n="dict">Rime 词库方案</span>
+          <select id="sel-dict">
+            <option value="rime-ice">雾凇拼音 (rime-ice)</option>
+            <option value="wanxiang">万象拼音 (rime_wanxiang)</option>
+          </select>
+        </label>
+        <label id="wrap-schema"><span data-i18n="schema">全拼 / 双拼</span>
+          <select id="sel-schema">
+            <option value="full">全拼</option>
+            <option value="flypy">小鹤双拼 (flypy)</option>
+            <option value="zrm">自然码 (zrm)</option>
+            <option value="mspy">微软双拼 (mspy)</option>
+            <option value="sogou">搜狗双拼 (sogou)</option>
+            <option value="abc">智能 ABC (abc)</option>
+            <option value="jiajia">拼音加加 (jiajia)</option>
+            <option value="ziguang">紫光双拼 (ziguang)</option>
+            <option value="gbpy">国标双拼 (gbpy · 万象)</option>
+            <option value="wxsp">万象双拼 (wxsp · 万象)</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label><span data-i18n="mirror">可选 GitHub 镜像前缀</span>
+          <input id="inp-mirror" type="text" placeholder="留空直连，或填 https://ghfast.top">
+        </label>
+        <label class="chk" id="wrap-gram"><input id="chk-gram" type="checkbox"> <span data-i18n="gram">附带万象长句语法模型 (~366 MB)</span></label>
+        <button class="btn" id="btn-plan" type="button">生成安装计划</button>
+      </div>
+      <div class="cmd-box"><code id="cli-cmd">imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy</code><button class="btn sec" id="btn-copy" type="button">复制命令</button></div>
+      <div class="status" id="setup-status"></div>
+      <pre id="setup-plan"></pre>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-fix">
+    <div class="card">
+      <strong id="lbl-fix">用户态安全修复（自动生成 SHA-256 备份，可随时一键回滚）</strong>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn sec" id="btn-fix-preview" type="button">预览修复 Diff</button>
+        <button class="btn" id="btn-fix-apply" type="button">应用用户态修复</button>
+      </div>
+      <div class="status" id="fix-status"></div>
+      <pre id="fix-diff"></pre>
+    </div>
+    <div class="card">
+      <strong id="lbl-tune">候选框与方案调优 (`imedoc tune`)</strong>
+      <div class="row" style="margin-top:10px;">
+        <label><span>候选框方向</span>
+          <select id="tune-layout">
+            <option value="">保持不变</option>
+            <option value="horizontal">横排 (horizontal)</option>
+            <option value="vertical">竖排 (vertical)</option>
+          </select>
+        </label>
+        <label><span>切换快捷键</span>
+          <select id="tune-hotkey">
+            <option value="">保持不变</option>
+            <option value="super+space">Super+Space</option>
+            <option value="ctrl+space">Ctrl+Space</option>
+            <option value="alt+space">Alt+Space</option>
+          </select>
+        </label>
+        <label><span>每页候选数</span>
+          <input id="tune-page" type="number" min="3" max="10" placeholder="如 6 或 7">
+        </label>
+        <label><span>切换 Rime 方案（自动识别雾凇/万象）</span>
+          <select id="tune-schema">
+            <option value="">保持不变</option>
+            <option value="full">全拼</option>
+            <option value="flypy">小鹤双拼</option>
+            <option value="zrm">自然码</option>
+            <option value="mspy">微软双拼</option>
+            <option value="sogou">搜狗双拼</option>
+            <option value="abc">智能 ABC</option>
+            <option value="jiajia">拼音加加</option>
+            <option value="ziguang">紫光双拼</option>
+            <option value="gbpy">国标双拼</option>
+            <option value="wxsp">万象双拼</option>
+          </select>
+        </label>
+        <label class="chk"><input id="tune-hidpi" type="checkbox"> <span>开启 HiDPI (PerScreenDPI)</span></label>
+      </div>
+      <div class="row">
+        <button class="btn sec" id="btn-tune-preview" type="button">预览调优 Diff</button>
+        <button class="btn" id="btn-tune-apply" type="button">应用调优</button>
+      </div>
+      <div class="status" id="tune-status"></div>
+      <pre id="tune-diff"></pre>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-restore">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>SHA-256 备份快照列表</strong>
+        <button class="btn sec" id="btn-bk-refresh" type="button">刷新快照</button>
+      </div>
+      <div class="status" id="restore-status"></div>
+      <div id="backups-list"></div>
+    </div>
+  </section>
+</div>
+<script>
+const TOKEN = {json.dumps(token)};
+let LANG = {json.dumps(init_lang)};
+
+function esc(s) {{
+  return String(s ?? "").replace(/[&<>"]/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}}[c]));
+}}
+
+async function api(path, method="GET", body=null) {{
+  const opts = {{ method, headers: {{ "X-Imedoc-Token": TOKEN }} }};
+  if (body !== null) {{
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }}
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}}
+
+document.querySelectorAll(".tab").forEach(btn => {{
+  btn.addEventListener("click", () => {{
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "restore") loadBackups();
+  }});
+}});
+
+document.getElementById("btn-lang").addEventListener("click", () => {{
+  LANG = LANG === "zh" ? "en" : "zh";
+  loadDoctor();
+  previewSetup();
+}});
+
+function syncSetupVisibility() {{
+  const isRime = document.getElementById("sel-eng").value === "rime";
+  document.getElementById("wrap-dict").style.display = isRime ? "flex" : "none";
+  document.getElementById("wrap-schema").style.display = isRime ? "flex" : "none";
+  document.getElementById("wrap-gram").style.display = isRime ? "flex" : "none";
+}}
+
+["sel-fw", "sel-eng", "sel-dict", "sel-schema", "inp-mirror", "chk-gram"].forEach(id => {{
+  document.getElementById(id).addEventListener("change", () => {{
+    syncSetupVisibility();
+    previewSetup();
+  }});
+}});
+
+async function loadDoctor() {{
+  const data = await api("/api/doctor?lang=" + encodeURIComponent(LANG));
+  const s = data.snapshot;
+  const cards = [
+    ["OS", s.os_name + " (" + s.pkg_manager + ")"],
+    ["Desktop / Session", s.desktop + " / " + s.session_type],
+    ["Active Framework", s.active_framework + " (im-config: " + (s.im_config_active || "none") + ")"],
+    ["Recommended Preset", data.recommended],
+    ["Tracked Apps", String((s.installed_apps || []).length)],
+  ];
+  document.getElementById("env-grid").innerHTML = cards.map(
+    ([k, v]) => `<div class="kv"><div class="k">${{esc(k)}}</div><div class="v">${{esc(v)}}</div></div>`
+  ).join("");
+  document.getElementById("findings-list").innerHTML = data.findings.map(f => `
+    <div class="finding">
+      <div><span class="badge b-${{esc(f.severity)}}">${{esc(f.severity)}}</span><strong>[${{esc(f.code)}}] ${{esc(f.title)}}</strong></div>
+      <div class="sub" style="margin-top:4px;">${{esc(f.detail)}}</div>
+      ${{f.suggestion ? `<div style="margin-top:4px;font-size:13px;">→ ${{esc(f.suggestion)}}</div>` : ""}}
+    </div>
+  `).join("");
+}}
+
+async function previewSetup() {{
+  const payload = {{
+    framework: document.getElementById("sel-fw").value,
+    engine: document.getElementById("sel-eng").value,
+    rime_dict: document.getElementById("sel-dict").value,
+    schema: document.getElementById("sel-schema").value,
+    mirror: document.getElementById("inp-mirror").value.trim(),
+    with_grammar: document.getElementById("chk-gram").checked,
+    lang: LANG,
+  }};
+  const st = document.getElementById("setup-status");
+  try {{
+    const data = await api("/api/setup/plan", "POST", payload);
+    document.getElementById("cli-cmd").textContent = data.cli_command;
+    document.getElementById("setup-plan").textContent = data.rendered;
+    st.textContent = "Preset: " + data.preset_id + " (" + data.step_count + " step(s))";
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+    document.getElementById("setup-plan").textContent = "";
+  }}
+}}
+
+document.getElementById("btn-plan").addEventListener("click", previewSetup);
+document.getElementById("btn-refresh").addEventListener("click", loadDoctor);
+document.getElementById("btn-copy").addEventListener("click", async () => {{
+  const cmd = document.getElementById("cli-cmd").textContent;
+  try {{ await navigator.clipboard.writeText(cmd); document.getElementById("setup-status").textContent = "Copied!"; }}
+  catch (_) {{ document.getElementById("setup-status").textContent = cmd; }}
+}});
+
+async function runFix(apply) {{
+  const st = document.getElementById("fix-status");
+  st.textContent = "...";
+  try {{
+    const data = await api(apply ? "/api/fix/apply" : "/api/fix/preview", "POST", {{ lang: LANG }});
+    document.getElementById("fix-diff").textContent = data.diff || "(No changes needed)";
+    st.textContent = data.message || "OK";
+    if (apply) loadDoctor();
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+  }}
+}}
+document.getElementById("btn-fix-preview").addEventListener("click", () => runFix(false));
+document.getElementById("btn-fix-apply").addEventListener("click", () => runFix(true));
+
+async function runTune(apply) {{
+  const pageRaw = document.getElementById("tune-page").value.trim();
+  const payload = {{
+    layout: document.getElementById("tune-layout").value || null,
+    hotkey: document.getElementById("tune-hotkey").value || null,
+    page_size: pageRaw ? Number(pageRaw) : null,
+    schema: document.getElementById("tune-schema").value || null,
+    hidpi: document.getElementById("tune-hidpi").checked ? true : null,
+    lang: LANG,
+  }};
+  const st = document.getElementById("tune-status");
+  st.textContent = "...";
+  try {{
+    const data = await api(apply ? "/api/tune/apply" : "/api/tune/preview", "POST", payload);
+    document.getElementById("tune-diff").textContent = data.diff || "(No changes needed)";
+    st.textContent = data.message || "OK";
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+  }}
+}}
+document.getElementById("btn-tune-preview").addEventListener("click", () => runTune(false));
+document.getElementById("btn-tune-apply").addEventListener("click", () => runTune(true));
+
+async function loadBackups() {{
+  const data = await api("/api/backups");
+  const el = document.getElementById("backups-list");
+  if (!data.backups.length) {{
+    el.innerHTML = `<p class="sub">暂无备份快照 / No snapshots yet.</p>`;
+    return;
+  }}
+  el.innerHTML = data.backups.map(b => `
+    <div class="finding" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div><strong>${{esc(b.backup_id)}}</strong> <span class="sub">(${{b.entry_count}} file(s) · ${{esc(b.created_at)}})</span></div>
+      <button class="btn warn" data-bid="${{esc(b.backup_id)}}" type="button">恢复此快照</button>
+    </div>
+  `).join("");
+  el.querySelectorAll("button[data-bid]").forEach(btn => {{
+    btn.addEventListener("click", async () => {{
+      const st = document.getElementById("restore-status");
+      try {{
+        const r = await api("/api/restore", "POST", {{ backup_id: btn.dataset.bid }});
+        st.textContent = "Restored " + r.backup_id + " (" + r.restored.length + " path(s))";
+        loadDoctor();
+      }} catch (e) {{
+        st.textContent = "Error: " + e.message;
+      }}
+    }});
+  }});
+}}
+document.getElementById("btn-bk-refresh").addEventListener("click", loadBackups);
+
+syncSetupVisibility();
+loadDoctor();
+previewSetup();
+</script>
+</body>
+</html>
+"""
+
+
+def create_ui_server(
+    probe: SystemProbe,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    lang: str = "zh",
+) -> tuple[ThreadingHTTPServer, str]:
+    """Create a loopback-only HTTP server and return (server, csrf_token)."""
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError(f"Refusing to bind imedoc ui to non-loopback host '{host}'. Use 127.0.0.1.")
+    token = secrets.token_urlsafe(24)
+    html_bytes = render_ui_html(token, lang=lang).encode("utf-8")
+
+    class ImedocUIHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def _send_headers(self, status: int, content_type: str, length: int) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self.send_header("Content-Security-Policy", CSP_HEADER)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+
+        def _send_json(self, status: int, data: dict[str, Any]) -> None:
+            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            self._send_headers(status, "application/json; charset=utf-8", len(body))
+            self.wfile.write(body)
+
+        def _check_csrf(self) -> bool:
+            got = self.headers.get("X-Imedoc-Token", "")
+            return bool(got) and hmac.compare_digest(got, token)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            raw_len = int(self.headers.get("Content-Length") or "0")
+            if raw_len <= 0 or raw_len > 65536:
+                return {}
+            raw = self.rfile.read(raw_len)
+            parsed = json.loads(raw.decode("utf-8"))
+            return parsed if isinstance(parsed, dict) else {}
+
+        def do_GET(self) -> None:
+            path, _, query = self.path.partition("?")
+            req_lang = "en" if "lang=en" in query else ("zh" if "lang=zh" in query else lang)
+            if path == "/favicon.ico":
+                self._send_headers(HTTPStatus.NO_CONTENT, "image/x-icon", 0)
+                return
+            if path == "/":
+                self._send_headers(HTTPStatus.OK, "text/html; charset=utf-8", len(html_bytes))
+                self.wfile.write(html_bytes)
+                return
+            if path == "/api/doctor":
+                snap = probe.collect()
+                findings = run_diagnostics(snap)
+                rec_id, _, _ = recommend_preset(snap)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "version": __version__,
+                        "recommended": rec_id,
+                        "snapshot": snap.to_dict(),
+                        "findings": [f.to_dict(lang=req_lang) for f in findings],
+                    },
+                )
+                return
+            if path == "/api/doctor.html":
+                snap = probe.collect()
+                findings = run_diagnostics(snap)
+                doc_bytes = render_doctor_html(snap, findings, lang=req_lang).encode("utf-8")
+                self._send_headers(HTTPStatus.OK, "text/html; charset=utf-8", len(doc_bytes))
+                self.wfile.write(doc_bytes)
+                return
+            if path == "/api/backups":
+                items = list_backups(home_dir=probe.home_dir)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "backups": [
+                            {
+                                "backup_id": it.get("backup_id", ""),
+                                "created_at": it.get("created_at", ""),
+                                "entry_count": len(it.get("entries", [])),
+                            }
+                            for it in items
+                        ]
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+        def do_POST(self) -> None:
+            if not self._check_csrf():
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Missing or invalid X-Imedoc-Token"})
+                return
+            try:
+                body = self._read_json_body()
+            except (ValueError, UnicodeDecodeError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid JSON: {exc}"})
+                return
+
+            req_lang = "en" if body.get("lang") == "en" else lang
+            path = self.path.partition("?")[0]
+
+            if path == "/api/setup/plan":
+                snap = probe.collect()
+                try:
+                    preset, steps = build_setup_plan(
+                        snap,
+                        framework=body.get("framework") or None,
+                        engine=body.get("engine") or None,
+                        rime_dict=(body.get("rime_dict") or None) if (body.get("engine") or "rime") == "rime" else None,
+                        schema=(body.get("schema") or None) if (body.get("engine") or "rime") == "rime" else None,
+                        mirror=body.get("mirror") or None,
+                        with_grammar=bool(body.get("with_grammar")) and (body.get("engine") or "rime") == "rime",
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "preset_id": preset.preset_id,
+                        "step_count": len(steps),
+                        "cli_command": _build_cli_command(body),
+                        "rendered": render_setup_plan(preset, steps, lang=req_lang),
+                    },
+                )
+                return
+
+            if path in {"/api/fix/preview", "/api/fix/apply"}:
+                snap = probe.collect()
+                actions = plan_fixes(snap)
+                gnome_changed, gnome_cmd = apply_gnome_input_sources(snap, snap.active_framework, dry_run=True)
+                diff_txt = format_diff_preview(actions, lang=req_lang) if actions else ""
+                if gnome_changed:
+                    diff_txt = (diff_txt + f"\n$ {gnome_cmd}").strip()
+                if path == "/api/fix/preview" or (not actions and not gnome_changed):
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "diff": diff_txt,
+                            "action_count": len(actions) + (1 if gnome_changed else 0),
+                            "message": f"Preview: {len(actions)} file change(s)" if actions or gnome_changed else "No fixes needed.",
+                        },
+                    )
+                    return
+                gs_backup = (
+                    snapshot_gsettings_keys([("org.gnome.desktop.input-sources", "sources")])
+                    if gnome_changed
+                    else None
+                )
+                bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, gsettings_entries=gs_backup)
+                if gnome_changed:
+                    apply_gnome_input_sources(snap, snap.active_framework, dry_run=False)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "diff": diff_txt,
+                        "backup_id": bid,
+                        "written_count": len(written),
+                        "message": f"Applied {len(written)} fix(es); backup snapshot: {bid}",
+                    },
+                )
+                return
+
+            if path in {"/api/tune/preview", "/api/tune/apply"}:
+                snap = probe.collect()
+                page_size = body.get("page_size")
+                if page_size is not None:
+                    try:
+                        page_size = int(page_size)
+                        if not (3 <= page_size <= 10):
+                            raise ValueError("page_size must be between 3 and 10")
+                    except (TypeError, ValueError) as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                try:
+                    actions = plan_tune_actions(
+                        snap,
+                        layout=body.get("layout") or None,
+                        hotkey=body.get("hotkey") or None,
+                        per_screen_dpi=body.get("hidpi"),
+                        page_size=page_size,
+                        schema=body.get("schema") or None,
+                    )
+                    ibus_gs = plan_ibus_gsettings_tune(snap, hotkey=body.get("hotkey") or None)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                diff_txt = format_diff_preview(actions, lang=req_lang) if actions else ""
+                if ibus_gs:
+                    gs_lines = "\n".join(f"$ gsettings set {s} {k} {v}" for s, k, v in ibus_gs)
+                    diff_txt = (diff_txt + "\n" + gs_lines).strip()
+                if path == "/api/tune/preview" or (not actions and not ibus_gs):
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "diff": diff_txt,
+                            "action_count": len(actions) + len(ibus_gs),
+                            "message": f"Preview: {len(actions) + len(ibus_gs)} tune change(s)" if actions or ibus_gs else "No tune changes.",
+                        },
+                    )
+                    return
+                gs_backup = snapshot_gsettings_keys([(s, k) for s, k, _ in ibus_gs]) if ibus_gs else None
+                bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="tune", gsettings_entries=gs_backup)
+                if ibus_gs and shutil.which("gsettings"):
+                    for s, k, v in ibus_gs:
+                        subprocess.run(["gsettings", "set", s, k, v], check=False)
+                if any(a.category == "rime" for a in actions) and shutil.which("rime_deployer"):
+                    rdir = rime_user_dir(snap.active_framework, snap.home_dir)
+                    bdir = rdir / "build"
+                    bdir.mkdir(parents=True, exist_ok=True)
+                    subprocess.run(["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)], check=False)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "diff": diff_txt,
+                        "backup_id": bid,
+                        "written_count": len(written),
+                        "message": f"Applied {len(written)} tune change(s); backup snapshot: {bid}",
+                    },
+                )
+                return
+
+            if path == "/api/restore":
+                bid = str(body.get("backup_id") or "").strip()
+                if not bid:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "backup_id is required"})
+                    return
+                try:
+                    restored_id, restored = restore_backup(bid, home_dir=probe.home_dir, reload_runtime=True)
+                except (FileNotFoundError, ValueError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"backup_id": restored_id, "restored": [str(p) for p in restored]},
+                )
+                return
+
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+    server = ThreadingHTTPServer((host, port), ImedocUIHandler)
+    return server, token
+
+
+def serve_ui(
+    probe: SystemProbe,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    lang: str = "zh",
+    open_browser: bool = True,
+) -> int:
+    """Start the local Web UI until interrupted with Ctrl+C."""
+    server, _ = create_ui_server(probe, host=host, port=port, lang=lang)
+    bound_port = server.server_address[1]
+    url = f"http://{host}:{bound_port}/"
+    msg = (
+        f"imedoc 本地可视化界面已启动：{url}\n按 Ctrl+C 退出（仅监听本机回环地址，零外网请求）。"
+        if lang == "zh"
+        else f"imedoc local Web UI running at: {url}\nPress Ctrl+C to stop (loopback-only, zero external requests)."
+    )
+    print(msg, flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0

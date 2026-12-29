@@ -57,6 +57,12 @@ imedoc doctor
 # 一条命令搞定装包、词库拉取与预编译、输入法档案/GNOME 输入源同步、以及应用兼容修复
 imedoc setup
 
+# 自由组合：框架 (fcitx5/ibus) + 引擎 (rime/pinyin) + 词库 (rime-ice 雾凇 / wanxiang 万象) + 全拼/双拼
+imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy
+# 也可使用交互式终端向导或纯本地可视化 Web UI（仅监听 127.0.0.1，零外网请求）：
+imedoc setup -i
+imedoc ui
+
 # 可选：小鹤/微软/自然码双拼 + 万象开源长句语法模型（CC-BY-4.0）
 imedoc setup --schema flypy --with-grammar
 
