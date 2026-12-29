@@ -61,15 +61,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def _add_lang(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="Output language (en|zh).")
+
     # doctor
     p_doc = sub.add_parser("doctor", help="Diagnose IME frameworks, Wayland/X11 env vars, Rime plugins, and apps.")
-    p_doc.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="Output language (en|zh).")
+    _add_lang(p_doc)
     p_doc.add_argument("--json", action="store_true", help="Output structured JSON report.")
     p_doc.add_argument("--markdown", "--md", action="store_true", help="Output GitHub-Flavored Markdown table (for issues/forums).")
     p_doc.add_argument("--html", default="", help="Write a self-contained offline HTML diagnostic report to PATH.")
 
     # fix
     p_fix = sub.add_parser("fix", help="Preview or apply safe user-local IME compatibility fixes.")
+    _add_lang(p_fix)
     p_fix.add_argument("--dry-run", action="store_true", help="Preview unified diffs without modifying any file.")
     p_fix.add_argument(
         "--framework",
@@ -91,11 +95,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # restore
     p_res = sub.add_parser("restore", help="List snapshots or losslessly restore a backup created by imedoc.")
+    _add_lang(p_res)
     p_res.add_argument("backup_id", nargs="?", default=None, help="Backup snapshot ID or 'latest'.")
     p_res.add_argument("--list", action="store_true", help="List available backup snapshots.")
 
     # setup
     p_set = sub.add_parser("setup", help="Smart one-stop setup for Linux CJK IME stacks (presets or composable flags).")
+    _add_lang(p_set)
     p_set.add_argument(
         "--preset",
         choices=tuple(sorted(PRESETS.keys())),
@@ -151,6 +157,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # tune
     p_tune = sub.add_parser("tune", help="Tune candidate layout, HiDPI/font, page size, Rime schema, or toggle hotkey.")
+    _add_lang(p_tune)
     p_tune.add_argument("--layout", choices=("horizontal", "vertical"), default=None, help="Candidate list direction.")
     p_tune.add_argument("--font", default=None, help='Candidate UI font, e.g. "Noto Sans CJK SC 13".')
     p_tune.add_argument("--hidpi", dest="hidpi", action="store_true", default=None, help="Enable PerScreenDPI=True for 2K/4K displays.")
@@ -182,10 +189,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # presets
     p_pre = sub.add_parser("presets", help="List available CJK IME setup presets.")
+    _add_lang(p_pre)
     p_pre.add_argument("--json", action="store_true", help="Output presets as JSON.")
 
     # apps
     p_apps = sub.add_parser("apps", help="List detected CJK-sensitive desktop apps on this machine.")
+    _add_lang(p_apps)
     p_apps.add_argument("--json", action="store_true", help="Output detected apps as JSON.")
 
     return parser

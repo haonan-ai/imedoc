@@ -147,6 +147,8 @@ class TestComposableStackAndWanxiang(unittest.TestCase):
                     "--schema",
                     "flypy",
                     "--dry-run",
+                    "--lang",
+                    "zh",
                 ]
             )
             self.assertEqual(rc, 0)

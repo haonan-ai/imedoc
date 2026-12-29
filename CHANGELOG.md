@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.13.1] - 2026-12-29
+
+### Fixed
+- **Trailing `--lang zh|en` support on all subcommands**: `imedoc setup ... --lang zh`, `fix`, `tune`, `restore`, `presets`, and `apps` now accept `--lang` after the subcommand (matching `doctor` and `ui`).
+
 ## [0.13.0] - 2026-12-29
 
 ### Added
