@@ -440,21 +440,21 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     rime_fw = "fcitx5" if snapshot.is_installed("fcitx5-rime") else ("ibus" if snapshot.is_installed("ibus-rime") else None)
     if rime_fw:
         markers = snapshot.rime_dirs.get(rime_fw, [])
-        if "rime-ice" not in markers and "rime-wanxiang" not in markers:
+        if "rime-ice" not in markers and "rime-wanxiang" not in markers and "rime-frost" not in markers:
             findings.append(
                 Finding(
                     code="IME009",
                     severity="WARN",
-                    title_en=f"Rime ({rime_fw}) is using minimal default schema (no rime-ice / rime-wanxiang detected)",
-                    title_zh=f"Rime（{rime_fw}）尚未配置现代词库（未检测到雾凇/万象拼音）",
-                    detail_en="Rime's built-in Luna Pinyin dictionary is tiny and dated. Modern schemas like rime-ice or rime-wanxiang dramatically improve accuracy.",
-                    detail_zh="Rime 默认自带的明月拼音词库偏小且老旧，配置雾凇拼音（rime-ice）或万象拼音后打字体验会质变。",
-                    suggestion_en=f"Run `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` to deploy rime-ice cleanly.",
-                    suggestion_zh=f"运行 `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` 一键部署现代词库。",
+                    title_en=f"Rime ({rime_fw}) is using minimal default schema (no rime-ice / rime-frost / rime-wanxiang detected)",
+                    title_zh=f"Rime（{rime_fw}）尚未配置现代词库（未检测到雾凇/白霜/万象拼音）",
+                    detail_en="Rime's built-in Luna Pinyin dictionary is tiny and dated. Modern schemas like rime-ice, rime-frost, or rime-wanxiang dramatically improve accuracy.",
+                    detail_zh="Rime 默认自带的明月拼音词库偏小且老旧，配置雾凇拼音（rime-ice）、白霜拼音（rime-frost）或万象拼音后打字体验会质变。",
+                    suggestion_en=f"Run `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}` (or `--dict rime-frost` / `--dict wanxiang`) to deploy a modern dictionary cleanly.",
+                    suggestion_zh=f"运行 `imedoc setup --preset {'gnome-ibus-rime' if rime_fw == 'ibus' else 'fcitx5-rime'}`（或加 `--dict rime-frost` / `--dict wanxiang`）一键部署现代词库。",
                 )
             )
         has_lua = snapshot.is_installed("librime-plugin-lua") or snapshot.is_installed("librime-lua") or snapshot.rime_builtin_lua
-        if ("rime-ice" in markers or "rime-wanxiang" in markers or "lua-scripts" in markers) and not has_lua:
+        if ("rime-ice" in markers or "rime-frost" in markers or "rime-wanxiang" in markers or "lua-scripts" in markers) and not has_lua:
             lua_cmd = (
                 "sudo pacman -S --needed librime"
                 if is_pacman

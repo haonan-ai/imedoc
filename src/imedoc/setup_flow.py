@@ -20,6 +20,7 @@ from .tuner import (
     format_gsettings_sources,
     patch_rime_default_custom,
     patch_wanxiang_custom,
+    resolve_frost_schema,
     resolve_rime_schema,
     resolve_wanxiang_algebra,
 )
@@ -179,7 +180,11 @@ def build_setup_plan(
     existing_markers = set(snapshot.rime_dirs.get(preset.framework, []))
     for src in preset.upstream_sources:
         dest = rime_user_dir(preset.framework, snapshot.home_dir)
-        expected_marker = "rime-wanxiang" if "wanxiang" in src.url else "rime-ice"
+        expected_marker = (
+            "rime-wanxiang"
+            if "wanxiang" in src.url
+            else ("rime-frost" if "rime-frost" in src.url else "rime-ice")
+        )
         if expected_marker not in existing_markers:
             url = resolve_git_url(src.url, mirror=mirror)
             steps.append(
@@ -235,7 +240,9 @@ def build_setup_plan(
                         )
                     )
         else:
-            chosen_schema = resolve_rime_schema(schema)
+            chosen_schema = (
+                resolve_frost_schema(schema) if expected_marker == "rime-frost" else resolve_rime_schema(schema)
+            )
             needs_custom = (
                 not all_schemas
                 and (schema is not None or not default_custom.is_file())

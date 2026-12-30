@@ -57,8 +57,8 @@ imedoc doctor
 # 一条命令搞定装包、词库拉取与预编译、输入法档案/GNOME 输入源同步、以及应用兼容修复
 imedoc setup
 
-# 自由组合：框架 (fcitx5/ibus) + 引擎 (rime/pinyin) + 词库 (rime-ice 雾凇 / wanxiang 万象) + 全拼/双拼
-imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy
+# 自由组合：框架 (fcitx5/ibus) + 引擎 (rime/pinyin) + 词库 (rime-ice 雾凇 / wanxiang 万象 / rime-frost 白霜) + 全拼/双拼
+imedoc setup --framework fcitx5 --engine rime --dict rime-frost --schema flypy
 # 也可使用交互式终端向导或纯本地可视化 Web UI（仅监听 127.0.0.1，零外网请求）：
 imedoc setup -i
 imedoc ui
@@ -111,8 +111,8 @@ imedoc restore latest
 
 - **27 项结构化体检规则（`imedoc doctor [--json] [--markdown] [--html report.html]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议与 Kimpanel 扩展/插件禁用检测（`IME025`）、`*-flags.conf` Wayland Ozone 冲突（`IME026`）、高分屏 `PerScreenDPI=False` 候选框漂移（`IME027`）、KDE Plasma 6 `kwinrc` 虚拟键盘与旧全局 IM 变量弹窗（`IME020`/`IME022`）、无效 `fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` 变量（`IME021`/`IME024`）、Rime `*.custom.yaml` 静默语法坑（`IME023`）、Flatpak/Bottles 透传（`IME019`）、`librime-plugin-lua`/`octagram` 漏装与桌面应用兼容缺口。
 - **自由组合装机、交互式向导与本地可视化 Web UI（`imedoc setup` / `imedoc ui`）**：
-  - 支持通过 `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang --schema full|flypy|mspy|zrm|sogou` 自由搭配，也可启动终端交互向导（`imedoc setup -i`）或纯本地零外网请求 Web UI（`imedoc ui`，仅监听 `127.0.0.1`）。
-  - 同时保留开箱预设：`gnome-ibus-rime`（Ubuntu GNOME Wayland 零坑稳妥版）、`fcitx5-rime`、`fcitx5-wanxiang`、`fcitx5-pinyin`、`ja-mozc`、`ko-hangul`，支持 `apt`/`pacman`/`dnf`/`rpm-ostree`/`zypper` 与 `--mirror` 国内镜像加速。
+  - 支持通过 `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou` 自由搭配，也可启动终端交互向导（`imedoc setup -i`）或纯本地零外网请求 Web UI（`imedoc ui`，仅监听 `127.0.0.1`）。
+  - 同时保留开箱预设：`gnome-ibus-rime`（Ubuntu GNOME Wayland 零坑稳妥版）、`fcitx5-rime`、`fcitx5-wanxiang`、`fcitx5-frost`、`ibus-frost`、`fcitx5-pinyin`、`ja-mozc`、`ko-hangul`，支持 `apt`/`pacman`/`dnf`/`rpm-ostree`/`zypper` 与 `--mirror` 国内镜像加速。
 - **安全的用户态应用兼容修复（`imedoc fix`，覆盖 34 款应用）**：
   自动扫描并修复 **34 款中文敏感桌面应用**（VS Code deb/Snap/Flathub、Google Antigravity、Cursor、Windsurf、Kiro、Trae、Ghostty、Chrome、Chromium、Edge、Brave、Obsidian、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE 等，原生兼容 Flatpak `--env=` 与 Bottles 容器穿透）。
   - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；

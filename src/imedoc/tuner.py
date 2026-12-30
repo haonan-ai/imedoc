@@ -66,7 +66,42 @@ WANXIANG_SCHEMA_ALIASES: dict[str, str] = {
     "wxsp": "万象双拼",
 }
 
-ALL_SCHEMA_CHOICES: tuple[str, ...] = tuple(sorted(set(RIME_SCHEMA_ALIASES) | set(WANXIANG_SCHEMA_ALIASES)))
+# Verified against upstream gaboolic/rime-frost (default.yaml)
+RIME_FROST_SCHEMA_ALIASES: dict[str, str] = {
+    "full": "rime_frost",
+    "pinyin": "rime_frost",
+    "rime_frost": "rime_frost",
+    "frost": "rime_frost",
+    "zrm": "rime_frost_double_pinyin",
+    "double_pinyin": "rime_frost_double_pinyin",
+    "rime_frost_double_pinyin": "rime_frost_double_pinyin",
+    "flypy": "rime_frost_double_pinyin_flypy",
+    "xiaohe": "rime_frost_double_pinyin_flypy",
+    "double_pinyin_flypy": "rime_frost_double_pinyin_flypy",
+    "rime_frost_double_pinyin_flypy": "rime_frost_double_pinyin_flypy",
+    "mspy": "rime_frost_double_pinyin_mspy",
+    "double_pinyin_mspy": "rime_frost_double_pinyin_mspy",
+    "rime_frost_double_pinyin_mspy": "rime_frost_double_pinyin_mspy",
+    "sogou": "rime_frost_double_pinyin_sogou",
+    "double_pinyin_sogou": "rime_frost_double_pinyin_sogou",
+    "rime_frost_double_pinyin_sogou": "rime_frost_double_pinyin_sogou",
+    "abc": "rime_frost_double_pinyin_abc",
+    "znabc": "rime_frost_double_pinyin_abc",
+    "double_pinyin_abc": "rime_frost_double_pinyin_abc",
+    "rime_frost_double_pinyin_abc": "rime_frost_double_pinyin_abc",
+    "ziguang": "rime_frost_double_pinyin_ziguang",
+    "double_pinyin_ziguang": "rime_frost_double_pinyin_ziguang",
+    "rime_frost_double_pinyin_ziguang": "rime_frost_double_pinyin_ziguang",
+    "wubi": "rime_frost_wubi86",
+    "wubi86": "rime_frost_wubi86",
+    "rime_frost_wubi86": "rime_frost_wubi86",
+    "moqi": "rime_frost_moqi_single_xh",
+    "rime_frost_moqi_single_xh": "rime_frost_moqi_single_xh",
+}
+
+ALL_SCHEMA_CHOICES: tuple[str, ...] = tuple(
+    sorted(set(RIME_SCHEMA_ALIASES) | set(WANXIANG_SCHEMA_ALIASES) | set(RIME_FROST_SCHEMA_ALIASES))
+)
 
 _WANXIANG_ALGEBRA_RE = re.compile(r"(wanxiang_algebra:/[^/\s]+/)([^\s#]+)")
 
@@ -103,12 +138,24 @@ def resolve_wanxiang_algebra(name: str | None) -> str:
     return WANXIANG_SCHEMA_ALIASES[key]
 
 
+def resolve_frost_schema(name: str | None) -> str:
+    if not name:
+        return "rime_frost"
+    key = name.strip().lower()
+    if key not in RIME_FROST_SCHEMA_ALIASES:
+        valid = ", ".join(sorted(RIME_FROST_SCHEMA_ALIASES))
+        raise ValueError(f"Unknown rime-frost schema '{name}'. Valid choices: {valid}")
+    return RIME_FROST_SCHEMA_ALIASES[key]
+
+
 def detect_rime_dict_family(rime_dir: Path) -> str:
-    """Detect whether a Rime user directory uses Wanxiang or rime-ice."""
+    """Detect whether a Rime user directory uses Wanxiang, rime-frost, or rime-ice."""
     if not rime_dir.is_dir():
         return "rime-ice"
     if (rime_dir / "wanxiang.schema.yaml").is_file() or (rime_dir / "wanxiang_algebra.yaml").is_file():
         return "wanxiang"
+    if (rime_dir / "rime_frost.schema.yaml").is_file() or (rime_dir / "rime_frost.dict.yaml").is_file():
+        return "rime-frost"
     return "rime-ice"
 
 
@@ -631,7 +678,12 @@ def plan_tune_actions(
             else:
                 custom_file = rime_dir / "default.custom.yaml"
                 orig = custom_file.read_text(encoding="utf-8", errors="replace") if custom_file.is_file() else None
-                explicit_schema = resolve_rime_schema(schema) if schema is not None else None
+                if schema is not None:
+                    explicit_schema = (
+                        resolve_frost_schema(schema) if family == "rime-frost" else resolve_rime_schema(schema)
+                    )
+                else:
+                    explicit_schema = None
                 desired = patch_rime_default_custom(orig, schema_id=explicit_schema, page_size=page_size)
                 if orig != desired:
                     actions.append(

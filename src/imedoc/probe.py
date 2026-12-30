@@ -585,6 +585,8 @@ class SystemProbe:
                 names = set()
             if "rime_ice.schema.yaml" in names or "rime_ice.dict.yaml" in names:
                 markers.append("rime-ice")
+            if "rime_frost.schema.yaml" in names or "rime_frost.dict.yaml" in names:
+                markers.append("rime-frost")
             if any("wanxiang" in n for n in names):
                 markers.append("rime-wanxiang")
             if "rime.lua" in names or (d / "lua").is_dir():

@@ -57,8 +57,8 @@ imedoc doctor
 # Installs packages + upstream dict + pre-compiles Rime + writes fcitx5/GNOME config + fixes desktop apps
 imedoc setup
 
-# Composable stack: pick framework + engine + Rime dict (rime-ice / wanxiang) + Full/Double Pinyin
-imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy
+# Composable stack: pick framework + engine + Rime dict (rime-ice / wanxiang / rime-frost) + Full/Double Pinyin
+imedoc setup --framework fcitx5 --engine rime --dict rime-frost --schema flypy
 # Or launch the interactive terminal wizard / local Web UI (127.0.0.1, zero external requests):
 imedoc setup -i
 imedoc ui
@@ -112,8 +112,8 @@ imedoc restore latest
 - **27 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html]`)**:
   Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status & disabled `kimpanel` addon (`IME025`), conflicting `*-flags.conf` Wayland Ozone overrides (`IME026`), `classicui` `PerScreenDPI=False` HiDPI candidate-box drift (`IME027`), KDE Plasma 6 `kwinrc` Virtual Keyboard (`IME020`) & legacy global IM banner (`IME022`), invalid `=fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` tokens (`IME021`, `IME024`), broken Rime `*.custom.yaml` syntax (`IME023`), missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, Flatpak/Bottles passthrough (`IME019`), missing `fonts-noto-cjk`, and broken app launchers.
 - **Composable Setup, Interactive Wizard & Local Web UI (`imedoc setup`, `imedoc ui`)**:
-  - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
-  - Built-in presets also remain available: `gnome-ibus-rime` (native GNOME Wayland stability), `fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-pinyin`, `ja-mozc`, and `ko-hangul` across `apt`, `pacman`, `dnf`/`rpm-ostree`, and `zypper`.
+  - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
+  - Built-in presets also remain available: `gnome-ibus-rime` (native GNOME Wayland stability), `fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-frost`, `ibus-frost`, `fcitx5-pinyin`, `ja-mozc`, and `ko-hangul` across `apt`, `pacman`, `dnf`/`rpm-ostree`, and `zypper`.
 - **Safe User-Local App Compatibility Fixer (`imedoc fix`, 34 tracked apps)**:
   Automatically scans and patches **34 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
   - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).

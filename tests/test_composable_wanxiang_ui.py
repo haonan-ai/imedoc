@@ -153,6 +153,60 @@ class TestComposableStackAndWanxiang(unittest.TestCase):
             )
             self.assertEqual(rc, 0)
 
+    def test_rime_frost_composable_plan_tune_and_doctor(self) -> None:
+        from imedoc.doctor import run_diagnostics
+        from imedoc.models import PackageStatus
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            snap_gnome = self._snap(home, desktop="gnome", session="wayland")
+            snap_kde = self._snap(home, desktop="kde", session="wayland")
+            self.assertEqual(
+                resolve_composable_preset(snap_kde, framework="fcitx5", engine="rime", rime_dict="rime-frost"),
+                "fcitx5-frost",
+            )
+            self.assertEqual(
+                resolve_composable_preset(snap_gnome, rime_dict="白霜"),
+                "ibus-frost",
+            )
+
+            preset, steps = build_setup_plan(
+                snap_kde,
+                framework="fcitx5",
+                engine="rime",
+                rime_dict="frost",
+                schema="flypy",
+            )
+            self.assertEqual(preset.preset_id, "fcitx5-frost")
+            clone_step = next(s for s in steps if s.kind == "git-clone")
+            self.assertIn("gaboolic/rime-frost.git", " ".join(clone_step.command))
+            yaml_steps = [s for s in steps if s.kind == "rime-default-custom"]
+            execute_setup_plan(preset, yaml_steps, home_dir=home, create_step_backups=False)
+            rdir = home / ".local/share/fcitx5/rime"
+            self.assertIn("schema: rime_frost_double_pinyin_flypy", (rdir / "default.custom.yaml").read_text(encoding="utf-8"))
+
+            # Marker detection & tune auto-detection for rime-frost
+            (rdir / "rime_frost.schema.yaml").write_text("schema:\n  schema_id: rime_frost\n", encoding="utf-8")
+            self.assertEqual(detect_rime_dict_family(rdir), "rime-frost")
+            snap_tune = SystemSnapshot(
+                os_id="ubuntu",
+                desktop="kde",
+                session_type="wayland",
+                im_config_active="fcitx5",
+                home_dir=home,
+                packages={
+                    "fcitx5-rime": PackageStatus(name="fcitx5-rime", state="ii"),
+                    "librime-plugin-lua": PackageStatus(name="librime-plugin-lua", state="ii"),
+                },
+                rime_dirs={"fcitx5": ["rime-frost", "lua-scripts"]},
+            )
+            actions = plan_tune_actions(snap_tune, schema="mspy", page_size=8)
+            self.assertEqual(len(actions), 1)
+            self.assertIn("schema: rime_frost_double_pinyin_mspy", actions[0].new_content)
+            # Doctor must recognize rime-frost as modern dictionary (no IME009)
+            codes = {f.code for f in run_diagnostics(snap_tune)}
+            self.assertNotIn("IME009", codes)
+
 
 class TestLocalWebUI(unittest.TestCase):
     def test_loopback_only_enforcement(self) -> None:

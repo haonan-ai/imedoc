@@ -168,7 +168,7 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
         </label>
         <label><span data-i18n="eng">输入引擎</span>
           <select id="sel-eng">
-            <option value="rime">Rime（中州韵：雾凇 / 万象）</option>
+            <option value="rime">Rime（中州韵：雾凇 / 万象 / 白霜）</option>
             <option value="pinyin">内置拼音（零 YAML 省心版）</option>
             <option value="mozc">Mozc（日语 / Fcitx5）</option>
             <option value="hangul">Hangul（韩语 / Fcitx5）</option>
@@ -178,6 +178,7 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
           <select id="sel-dict">
             <option value="rime-ice">雾凇拼音 (rime-ice)</option>
             <option value="wanxiang">万象拼音 (rime_wanxiang)</option>
+            <option value="rime-frost">白霜拼音 (rime-frost)</option>
           </select>
         </label>
         <label id="wrap-schema"><span data-i18n="schema">全拼 / 双拼</span>
@@ -192,6 +193,8 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
             <option value="ziguang">紫光双拼 (ziguang)</option>
             <option value="gbpy">国标双拼 (gbpy · 万象)</option>
             <option value="wxsp">万象双拼 (wxsp · 万象)</option>
+            <option value="wubi86">白霜五笔86 (wubi86 · 白霜)</option>
+            <option value="moqi">白霜墨奇音形 (moqi · 白霜)</option>
           </select>
         </label>
       </div>

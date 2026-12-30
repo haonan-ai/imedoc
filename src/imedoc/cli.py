@@ -125,7 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="rime_dict",
         choices=tuple(sorted(RIME_DICT_ALIASES.keys())),
         default=None,
-        help="Composable choice for Rime: dictionary/schema family (rime-ice | wanxiang).",
+        help="Composable choice for Rime: dictionary/schema family (rime-ice | wanxiang | rime-frost).",
     )
     p_set.add_argument(
         "-i",
@@ -232,7 +232,7 @@ def _run_interactive_setup_wizard(lang: str, rec_framework: str) -> tuple[str, s
         default_idx=fw_default,
     )
     eng_opts = [
-        ("rime", "Rime（中州韵：可选雾凇 / 万象）" if lang == "zh" else "Rime (rime-ice or Wanxiang)"),
+        ("rime", "Rime（中州韵：可选雾凇 / 万象 / 白霜）" if lang == "zh" else "Rime (rime-ice / Wanxiang / rime-frost)"),
         ("pinyin", "内置拼音（零 YAML 省心版）" if lang == "zh" else "Native Pinyin (zero-YAML)"),
     ]
     if fw == "fcitx5":
@@ -255,6 +255,7 @@ def _run_interactive_setup_wizard(lang: str, rec_framework: str) -> tuple[str, s
         [
             ("rime-ice", "雾凇拼音 (iDvel/rime-ice · GPL-3.0)" if lang == "zh" else "rime-ice (GPL-3.0)"),
             ("wanxiang", "万象拼音 (amzxyz/rime_wanxiang · CC-BY-4.0)" if lang == "zh" else "rime_wanxiang / Wanxiang (CC-BY-4.0)"),
+            ("rime-frost", "白霜拼音 (gaboolic/rime-frost · GPL-3.0)" if lang == "zh" else "rime-frost (GPL-3.0)"),
         ],
         default_idx=0,
     )
@@ -265,14 +266,22 @@ def _run_interactive_setup_wizard(lang: str, rec_framework: str) -> tuple[str, s
         ("mspy", "微软双拼 (mspy)" if lang == "zh" else "Microsoft Double Pinyin (mspy)"),
         ("sogou", "搜狗双拼 (sogou)" if lang == "zh" else "Sogou Double Pinyin (sogou)"),
         ("abc", "智能 ABC (abc)" if lang == "zh" else "ABC Double Pinyin (abc)"),
-        ("jiajia", "拼音加加 (jiajia)" if lang == "zh" else "Jiajia Double Pinyin (jiajia)"),
         ("ziguang", "紫光双拼 (ziguang)" if lang == "zh" else "Ziguang Double Pinyin (ziguang)"),
     ]
+    if rdict != "rime-frost":
+        schema_opts.insert(6, ("jiajia", "拼音加加 (jiajia)" if lang == "zh" else "Jiajia Double Pinyin (jiajia)"))
     if rdict == "wanxiang":
         schema_opts.extend(
             [
                 ("gbpy", "国标双拼 (gbpy)" if lang == "zh" else "GB Double Pinyin (gbpy)"),
                 ("wxsp", "万象双拼 (wxsp)" if lang == "zh" else "Wanxiang Double Pinyin (wxsp)"),
+            ]
+        )
+    elif rdict == "rime-frost":
+        schema_opts.extend(
+            [
+                ("wubi86", "白霜五笔86 (wubi86)" if lang == "zh" else "Frost Wubi86 (wubi86)"),
+                ("moqi", "白霜墨奇音形 (moqi)" if lang == "zh" else "Frost Moqi (moqi)"),
             ]
         )
     schema = _prompt_choice(
@@ -512,7 +521,7 @@ def cmd_presets(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
                     "composable": {
                         "frameworks": list(FRAMEWORKS),
                         "engines": list(ENGINES),
-                        "rime_dicts": ["rime-ice", "wanxiang"],
+                        "rime_dicts": ["rime-ice", "wanxiang", "rime-frost"],
                         "schemas": list(ALL_SCHEMA_CHOICES),
                     },
                     "presets": {k: v.to_dict() for k, v in PRESETS.items()},

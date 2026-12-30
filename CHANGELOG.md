@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.15.0] - 2026-12-30
+
+### Added
+- **First-class `rime-frost` (白霜拼音 · `gaboolic/rime-frost`, GPL-3.0) support**:
+  - Added `--dict rime-frost` (aliases: `rime-frost`, `rime_frost`, `frost`, `baishuang`, `白霜`) across `imedoc setup`, interactive wizard `imedoc setup -i`, local Web UI `imedoc ui`, and presets (`fcitx5-frost`, `ibus-frost`).
+  - Upstream-verified schema mapping from `gaboolic/rime-frost/default.yaml`: Full Pinyin (`rime_frost`), Double Pinyin (`flypy`, `zrm`, `mspy`, `sogou`, `abc`, `ziguang`), Wubi86 (`wubi86`), and Moqi (`moqi`) in both `setup` and `tune --schema`.
+  - Updated `probe.py` & `doctor.py` (`IME009`/`IME010`) to detect installed `rime-frost` dictionaries and Lua dependencies cleanly without false warnings.
+
 ## [0.14.0] - 2026-12-30
 
 ### Added
