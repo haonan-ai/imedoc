@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 Or install from a release `.deb` / standalone `.pyz` zipapp:
 ```bash
-sudo apt install ./imedoc_0.4.0_all.deb
+sudo apt install ./imedoc_<version>_all.deb
 # or run directly from source without installing:
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -109,16 +109,13 @@ imedoc restore latest
 
 ## Core Features
 
-- **18 Structured Diagnostic Rules (`imedoc doctor [--json]`)**:
-  Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status, invalid `=fcitx5` env tokens, missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, missing `fonts-noto-cjk`, missing autostart, and broken app launchers.
-- **Desktop & Session-Aware Setup Presets (`imedoc setup`)**:
-  - `gnome-ibus-rime` — Native GNOME Wayland stability (`ibus-rime` + `rime-ice`, zero Mutter protocol conflicts)
-  - `fcitx5-rime` — Full-featured `Fcitx5` + `Rime` + `rime-ice` (best for KDE/Sway/X11 & power users)
-  - `fcitx5-wanxiang` — `Fcitx5` + `Rime` + `rime-wanxiang` with `librime-plugin-octagram`
-  - `fcitx5-pinyin` — Zero-YAML `Fcitx5` Pinyin + optional CloudPinyin
-  - `ja-mozc` / `ko-hangul` — Japanese & Korean CJK presets
-- **Safe User-Local App Compatibility Fixer (`imedoc fix`)**:
-  Automatically scans and patches **VS Code (deb/Snap/Flathub), Google Antigravity, Cursor, Windsurf, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, Discord, Slack, WeChat Linux, QQ Linux, Feishu (Lark), DingTalk, Typora, Telegram, Zed, Sublime Text, WPS Office, and JetBrains IDEs** via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so `apt upgrade` never wipes your fixes.
+- **27 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html]`)**:
+  Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status & disabled `kimpanel` addon (`IME025`), conflicting `*-flags.conf` Wayland Ozone overrides (`IME026`), `classicui` `PerScreenDPI=False` HiDPI candidate-box drift (`IME027`), KDE Plasma 6 `kwinrc` Virtual Keyboard (`IME020`) & legacy global IM banner (`IME022`), invalid `=fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` tokens (`IME021`, `IME024`), broken Rime `*.custom.yaml` syntax (`IME023`), missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, Flatpak/Bottles passthrough (`IME019`), missing `fonts-noto-cjk`, and broken app launchers.
+- **Composable Setup, Interactive Wizard & Local Web UI (`imedoc setup`, `imedoc ui`)**:
+  - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
+  - Built-in presets also remain available: `gnome-ibus-rime` (native GNOME Wayland stability), `fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-pinyin`, `ja-mozc`, and `ko-hangul` across `apt`, `pacman`, `dnf`/`rpm-ostree`, and `zypper`.
+- **Safe User-Local App Compatibility Fixer (`imedoc fix`, 34 tracked apps)**:
+  Automatically scans and patches **34 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
   - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).
   - Strictly idempotent: running `imedoc fix` twice produces zero duplicate flags.
 - **HiDPI / Layout / Hotkey Tuner & Dictionary Updater (`imedoc tune`, `imedoc update`)**:
@@ -133,7 +130,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (20 rules + JSON/MD)** | **Yes** | **Yes (28 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (27 rules + JSON/MD/HTML)** | **Yes** | **Yes (34 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |
@@ -151,8 +148,8 @@ Hit a desktop app, Wayland compositor, or Linux distro that `imedoc` doesn't cov
 
 ## Linux Desktop Day-1 Companion Tools
 
-- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — Zero-dependency Linux HiDPI fractional scaling & CJK font rendering doctor (20 rules, offline sharpness check card, SHA-256 rollback).
-- **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — Zero-dependency Windows + Linux dual-boot & laptop sleep/wake health doctor (14 rules: 8h clock drift, NTFS Fast Startup lock, BitLocker, GRUB/`systemd-boot`, Bluetooth re-pair, `s2idle`) + safe Windows `.reg` generator.
+- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — Zero-dependency Linux HiDPI fractional scaling & CJK font rendering doctor (28 rules across 28 apps, offline `calc` scaling planner, 1px sharpness check card, SHA-256 rollback).
+- **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — Zero-dependency Windows + Linux dual-boot & laptop sleep/wake health doctor (25 read-only rules: 8h clock drift, NTFS Fast Startup lock, BitLocker, GRUB/`systemd-boot`/UEFI `BootOrder`, Bluetooth re-pair, `s2idle`/lid-switch/NVIDIA suspend) + safe Windows `.reg` generator.
 
 ---
 

@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | 
 ```
 也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
 ```bash
-sudo apt install ./imedoc_0.4.0_all.deb
+sudo apt install ./imedoc_<version>_all.deb
 # 或免安装直接运行：
 PYTHONPATH=src python3 -m imedoc doctor
 ```
@@ -109,16 +109,12 @@ imedoc restore latest
 
 ## 核心特性
 
-- **18 项结构化体检规则（`imedoc doctor [--json]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议提示、Kimpanel 扩展检测、无效 `fcitx5` 环境变量值、Fcitx5 前端包缺失、`librime-plugin-lua` / `librime-plugin-octagram` 漏装、CJK 字体缺失、自启缺失与桌面应用兼容缺口。
-- **桌面与协议感知的装机预设（`imedoc setup`）**：
-  - `gnome-ibus-rime`：**Ubuntu GNOME Wayland 最稳零坑版**（原生 `ibus-rime` + 雾凇拼音，零 Mutter 协议冲突）
-  - `fcitx5-rime`：全功能 `Fcitx5` + 雾凇拼音（KDE / Sway / X11 与进阶用户首选）
-  - `fcitx5-wanxiang`：`Fcitx5` + 万象拼音（自动补齐 `librime-plugin-octagram`）
-  - `fcitx5-pinyin`：零 YAML 省心版（Fcitx5 内置拼音 + 云拼音模块）
-  - `ja-mozc` / `ko-hangul`：同步支持日语与韩语 CJK 预设
-  - 支持 `--mirror` 参数为国内网络指定 GitHub 镜像加速前缀。
-- **安全的用户态应用兼容修复（`imedoc fix`）**：
-  自动扫描并修复 **VS Code（deb/Snap/Flathub）、Google Antigravity、Cursor、Windsurf、Chrome、Chromium、Edge、Brave、Obsidian、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE**（共 21 类主流桌面应用，原生兼容 Flatpak `--env=` 容器穿透）。
+- **27 项结构化体检规则（`imedoc doctor [--json] [--markdown] [--html report.html]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议与 Kimpanel 扩展/插件禁用检测（`IME025`）、`*-flags.conf` Wayland Ozone 冲突（`IME026`）、高分屏 `PerScreenDPI=False` 候选框漂移（`IME027`）、KDE Plasma 6 `kwinrc` 虚拟键盘与旧全局 IM 变量弹窗（`IME020`/`IME022`）、无效 `fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` 变量（`IME021`/`IME024`）、Rime `*.custom.yaml` 静默语法坑（`IME023`）、Flatpak/Bottles 透传（`IME019`）、`librime-plugin-lua`/`octagram` 漏装与桌面应用兼容缺口。
+- **自由组合装机、交互式向导与本地可视化 Web UI（`imedoc setup` / `imedoc ui`）**：
+  - 支持通过 `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang --schema full|flypy|mspy|zrm|sogou` 自由搭配，也可启动终端交互向导（`imedoc setup -i`）或纯本地零外网请求 Web UI（`imedoc ui`，仅监听 `127.0.0.1`）。
+  - 同时保留开箱预设：`gnome-ibus-rime`（Ubuntu GNOME Wayland 零坑稳妥版）、`fcitx5-rime`、`fcitx5-wanxiang`、`fcitx5-pinyin`、`ja-mozc`、`ko-hangul`，支持 `apt`/`pacman`/`dnf`/`rpm-ostree`/`zypper` 与 `--mirror` 国内镜像加速。
+- **安全的用户态应用兼容修复（`imedoc fix`，覆盖 34 款应用）**：
+  自动扫描并修复 **34 款中文敏感桌面应用**（VS Code deb/Snap/Flathub、Google Antigravity、Cursor、Windsurf、Kiro、Trae、Ghostty、Chrome、Chromium、Edge、Brave、Obsidian、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE 等，原生兼容 Flatpak `--env=` 与 Bottles 容器穿透）。
   - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；
   - 精准区分 **GNOME Wayland + Fcitx5**（通过 XWayland + 环境变量绕开 Mutter 缺陷）与 **KDE/Sway Wayland 或 IBus**（启用原生 `--enable-wayland-ime --wayland-text-input-version=3`）；
   - 严格幂等：重复执行 `imedoc fix` 零重复参数。
@@ -138,8 +134,8 @@ imedoc restore latest
 
 ## Linux 桌面装机第一天姊妹工具（三件套）
 
-- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — 零依赖 Linux 高分屏分数缩放发糊与中文字体渲染体检修复工具（20 条规则 + 离线 1px 清晰度验真卡 + SHA-256 回滚）；
-- **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — 零依赖 Windows + Linux 双系统与笔记本休眠只读体检工具（14 条规则：8 小时时间差、NTFS 快速启动锁盘、BitLocker、GRUB/`systemd-boot`、蓝牙重配对、`s2idle` 合盖发烫）+ 安全 Windows `.reg` 生成器。
+- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — 零依赖 Linux 高分屏分数缩放发糊与中文字体渲染体检修复工具（28 条规则 / 28 款应用 + 离线 `calc` 缩放计算器 + 1px 清晰度验真卡 + SHA-256 回滚）；
+- **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — 零依赖 Windows + Linux 双系统与笔记本休眠只读体检工具（25 条只读规则：8 小时时间差、NTFS 快速启动锁盘、BitLocker、GRUB/`systemd-boot`/UEFI `BootOrder`、蓝牙重配对、`s2idle`/合盖/NVIDIA 休眠）+ 安全 Windows `.reg` 生成器。
 
 ---
 
