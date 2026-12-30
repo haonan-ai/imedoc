@@ -76,6 +76,9 @@ class SystemSnapshot:
     fcitx5_profile_ims: tuple[str, ...] = ()
     fcitx5_active_by_default: bool | None = None
     fcitx5_share_input_state: str = ""
+    fcitx5_disabled_addons: tuple[str, ...] = ()
+    fcitx5_classicui_per_screen_dpi: bool | None = None
+    wayland_ozone_flags_files: tuple[str, ...] = ()
     gnome_input_sources: tuple[tuple[str, str], ...] = ()
     pam_environment_exists: bool = False
     rime_dirs: dict[str, list[str]] = field(default_factory=dict)  # framework -> files/markers
@@ -144,6 +147,9 @@ class SystemSnapshot:
             "running_daemons": sorted(self.running_daemons),
             "kimpanel_installed": self.kimpanel_installed,
             "kimpanel_enabled": self.kimpanel_enabled,
+            "fcitx5_disabled_addons": list(self.fcitx5_disabled_addons),
+            "fcitx5_classicui_per_screen_dpi": self.fcitx5_classicui_per_screen_dpi,
+            "wayland_ozone_flags_files": list(self.wayland_ozone_flags_files),
             "fcitx5_autostart_exists": self.fcitx5_autostart_exists,
             "kde_kwinrc_exists": self.kde_kwinrc_exists,
             "kde_wayland_im": self.kde_wayland_im,

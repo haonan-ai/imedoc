@@ -2,6 +2,15 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.14.0] - 2026-12-30
+
+### Added
+- **GNOME + Fcitx5 candidate-box positioning diagnostics & auto-fixes (`IME005` / `IME006` / `IME025`–`IME027`)**:
+  - `IME025` (`auto_fixable`): Detects when Fcitx5's `kimpanel` DBus addon is disabled under `[Behavior/DisabledAddons]` in `~/.config/fcitx5/config` on GNOME, and losslessly re-enables it during `imedoc fix` (re-indexing remaining disabled addons with SHA-256 backup).
+  - `IME026`: Detects conflicting `~/.config/*-flags.conf` (`chrome-flags.conf`, `code-flags.conf`, `electron-flags.conf`, etc.) forcing `--ozone-platform=wayland` / `--ozone-platform-hint=auto` / `--enable-wayland-ime` on GNOME Wayland + Fcitx5 (where Mutter lacks `zwp_input_method_v2`, causing candidate boxes to drift to corners).
+  - `IME027` (`auto_fixable`): Detects `PerScreenDPI=False` in `~/.config/fcitx5/conf/classicui.conf` (causes HiDPI/fractional-scaling candidate box drift) and auto-patches `PerScreenDPI=True` losslessly during `imedoc fix`.
+  - Enhanced `IME005` (gives direct `gnome-extensions enable kimpanel@kde.org` command when installed but disabled) and `IME006` (flags missing `GTK_IM_MODULE=fcitx` on GNOME Wayland + Fcitx5 that causes XIM fallback & corner-stuck candidate boxes).
+
 ## [0.13.1] - 2026-12-29
 
 ### Fixed

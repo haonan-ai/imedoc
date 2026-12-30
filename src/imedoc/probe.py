@@ -486,6 +486,82 @@ class SystemProbe:
                 share_state = v
         return active_by_default, share_state
 
+    def _detect_fcitx5_disabled_addons(self) -> tuple[str, ...]:
+        cfg = self.home_dir / ".config/fcitx5/config"
+        if not cfg.is_file():
+            return ()
+        disabled: list[str] = []
+        in_section = False
+        try:
+            text = cfg.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ()
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.startswith("[") and stripped.endswith("]"):
+                in_section = stripped == "[Behavior/DisabledAddons]"
+                continue
+            if in_section and "=" in stripped:
+                _, val = stripped.split("=", 1)
+                tok = val.strip()
+                if tok and tok not in disabled:
+                    disabled.append(tok)
+        return tuple(disabled)
+
+    def _detect_fcitx5_classicui_per_screen_dpi(self) -> bool | None:
+        cfg = self.home_dir / ".config/fcitx5/conf/classicui.conf"
+        if not cfg.is_file():
+            return None
+        try:
+            text = cfg.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            k, v = stripped.split("=", 1)
+            if k.strip() == "PerScreenDPI":
+                low = v.strip().lower()
+                if low == "true":
+                    return True
+                if low == "false":
+                    return False
+        return None
+
+    def _detect_wayland_ozone_flags_files(self) -> tuple[str, ...]:
+        conf_dir = self.home_dir / ".config"
+        if not conf_dir.is_dir():
+            return ()
+        wayland_tokens = (
+            "--ozone-platform=wayland",
+            "--ozone-platform-hint=auto",
+            "--ozone-platform-hint=wayland",
+            "--enable-wayland-ime",
+        )
+        matched: list[str] = []
+        try:
+            candidates = sorted(conf_dir.glob("*-flags.conf"))
+        except OSError:
+            return ()
+        for fpath in candidates:
+            if not fpath.is_file():
+                continue
+            try:
+                text = fpath.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for line in text.splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if any(tok in stripped for tok in wayland_tokens):
+                    matched.append(str(fpath))
+                    break
+        return tuple(matched)
+
     def _detect_gnome_input_sources(self) -> tuple[tuple[str, str], ...]:
         rc, out = self.run_cmd(["gsettings", "get", "org.gnome.desktop.input-sources", "sources"])
         if rc != 0 or not out.strip():
@@ -666,6 +742,9 @@ class SystemProbe:
         hyprland_conf_exists, hyprland_has_fcitx5_exec = self._detect_hyprland_fcitx5()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
+        fcitx5_disabled_addons = self._detect_fcitx5_disabled_addons()
+        fcitx5_classicui_per_screen_dpi = self._detect_fcitx5_classicui_per_screen_dpi()
+        wayland_ozone_flags_files = self._detect_wayland_ozone_flags_files()
         gnome_input_sources = self._detect_gnome_input_sources() if desktop == "gnome" else ()
         pam_env = (self.home_dir / ".pam_environment").is_file()
         rime_builtin_lua = (
@@ -710,6 +789,9 @@ class SystemProbe:
             fcitx5_profile_ims=fcitx5_profile_ims,
             fcitx5_active_by_default=fcitx5_active_by_default,
             fcitx5_share_input_state=fcitx5_share_input_state,
+            fcitx5_disabled_addons=fcitx5_disabled_addons,
+            fcitx5_classicui_per_screen_dpi=fcitx5_classicui_per_screen_dpi,
+            wayland_ozone_flags_files=wayland_ozone_flags_files,
             gnome_input_sources=gnome_input_sources,
             pam_environment_exists=pam_env,
             rime_dirs=self._detect_rime_dirs(),

@@ -1,9 +1,10 @@
-"""Structured 21-rule Linux IME health diagnostic engine."""
+"""Structured 27-rule Linux IME health diagnostic engine."""
 
 from __future__ import annotations
 
 import html
 import json
+from pathlib import Path
 from typing import Any
 
 from . import __version__
@@ -180,16 +181,26 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     ):
         status_en = "installed but disabled" if snapshot.kimpanel_installed else "not installed"
         status_zh = "已安装但未启用" if snapshot.kimpanel_installed else "未安装"
+        sugg_en = (
+            "Run `gnome-extensions enable kimpanel@kde.org` and restart Fcitx5 (`fcitx5 -r`)."
+            if snapshot.kimpanel_installed
+            else "Install 'Input Method Panel' (kimpanel@kde.org) from extensions.gnome.org (or Extension Manager) and enable it."
+        )
+        sugg_zh = (
+            "运行 `gnome-extensions enable kimpanel@kde.org` 启用扩展，然后重载 Fcitx5（`fcitx5 -r`）。"
+            if snapshot.kimpanel_installed
+            else "通过 Extension Manager 或 extensions.gnome.org 安装并启用「Input Method Panel (`kimpanel@kde.org`)」。"
+        )
         findings.append(
             Finding(
                 code="IME005",
                 severity="WARN",
                 title_en=f"GNOME Shell extension `kimpanel@kde.org` is {status_en}",
                 title_zh=f"GNOME 扩展 `kimpanel@kde.org` {status_zh}",
-                detail_en="Without Kimpanel on GNOME, Fcitx5 tray integration and candidate popup positioning under Wayland often misbehave or emit startup warnings.",
-                detail_zh="在 GNOME 下缺少或未启用 Kimpanel 扩展时，Fcitx5 托盘集成与候选框定位容易异常，并可能反复弹出缺少 kimpanel 警告。",
-                suggestion_en="Install 'Input Method Panel' (kimpanel@kde.org) from extensions.gnome.org (or Extension Manager) and enable it.",
-                suggestion_zh="通过 Extension Manager 或 extensions.gnome.org 安装并启用「Input Method Panel (`kimpanel@kde.org`)」。",
+                detail_en="Without Kimpanel on GNOME Wayland, Fcitx5 classicui cannot query global cursor coordinates, causing candidate boxes to jump to the top-left/bottom-left corner or miss the cursor.",
+                detail_zh="在 GNOME Wayland 下缺少或未启用 Kimpanel 扩展时，Fcitx5 无法获取光标全局坐标，候选框极易飞到屏幕左上/左下角或不跟随光标。",
+                suggestion_en=sugg_en,
+                suggestion_zh=sugg_zh,
             )
         )
 
@@ -301,6 +312,33 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                     detail_zh=f"在 {srcs} 中发现全局设置。Fcitx5 官方 Wayland 文档建议在支持 text-input-v3 的合成器上不全局设置 GTK_IM_MODULE，以免原生 GTK 应用候选框定位错乱。",
                     suggestion_en="Prefer `XMODIFIERS=@im=fcitx` globally and per-app overrides where needed.",
                     suggestion_zh="建议全局仅保留 `XMODIFIERS=@im=fcitx`，仅对特定 XWayland/Qt 应用做应用级注入。",
+                )
+            )
+
+    # Missing GTK_IM_MODULE=fcitx on GNOME Wayland + Fcitx5 (causes XIM fallback & misplaced candidate box)
+    if snapshot.desktop == "gnome" and snapshot.session_type == "wayland" and fw == "fcitx5":
+        has_gtk_fcitx = any(
+            o.key == "GTK_IM_MODULE" and o.value.strip() == "fcitx" for o in snapshot.env_occurrences
+        ) or (snapshot.process_env.get("GTK_IM_MODULE", "").strip() == "fcitx")
+        if not has_gtk_fcitx:
+            findings.append(
+                Finding(
+                    code="IME006",
+                    severity="WARN",
+                    title_en="`GTK_IM_MODULE=fcitx` is missing on GNOME Wayland + Fcitx5",
+                    title_zh="GNOME Wayland + Fcitx5 下未配置 `GTK_IM_MODULE=fcitx`",
+                    detail_en=(
+                        "Unlike KDE/Hyprland, GNOME Mutter does not implement `zwp_input_method_v2`. "
+                        "Without `GTK_IM_MODULE=fcitx`, GTK3/GTK4 apps fall back to XIM or IBus, causing candidate boxes to stay stuck in a corner or fail to follow the cursor."
+                    ),
+                    detail_zh=(
+                        "与 KDE/Hyprland 不同，GNOME Mutter 不支持 `zwp_input_method_v2`。"
+                        "未设置 `GTK_IM_MODULE=fcitx` 时，GTK3/GTK4 应用会回退到 XIM 或 IBus，导致候选框固定在窗口角落或不跟随光标。"
+                    ),
+                    suggestion_en="Run `imedoc fix` to write `GTK_IM_MODULE=fcitx` into `~/.config/environment.d/60-imedoc.conf`, then log out and back in.",
+                    suggestion_zh="运行 `imedoc fix` 将 `GTK_IM_MODULE=fcitx` 写入 `~/.config/environment.d/60-imedoc.conf`，注销重登生效。",
+                    auto_fixable=True,
+                    fix_category="env",
                 )
             )
 
@@ -866,6 +904,83 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 detail_zh=f"检测到：{locs}。与 GTK/Qt 一样，即使安装的是 Fcitx 5，SDL 模块名也必须写 `fcitx`。",
                 suggestion_en="Change `SDL_IM_MODULE=fcitx5` to `SDL_IM_MODULE=fcitx`.",
                 suggestion_zh="请将 `SDL_IM_MODULE=fcitx5` 改为 `SDL_IM_MODULE=fcitx`。",
+            )
+        )
+
+    # IME025: Fcitx5 `kimpanel` DBus addon disabled in ~/.config/fcitx5/config on GNOME
+    if (
+        snapshot.desktop == "gnome"
+        and fw == "fcitx5"
+        and "kimpanel" in {a.lower() for a in snapshot.fcitx5_disabled_addons}
+    ):
+        findings.append(
+            Finding(
+                code="IME025",
+                severity="ERROR",
+                title_en="Fcitx5 `kimpanel` addon is disabled in `~/.config/fcitx5/config` on GNOME",
+                title_zh="Fcitx5 配置文件中禁用了 `kimpanel` 插件（会导致 GNOME 候选框位置错乱）",
+                detail_en=(
+                    "`kimpanel` is listed under `[Behavior/DisabledAddons]` in `~/.config/fcitx5/config`. "
+                    "Even if GNOME's `kimpanel@kde.org` extension is enabled, disabling the Fcitx5 addon forces fallback to `classicui`, breaking cursor tracking on GNOME Wayland."
+                ),
+                detail_zh=(
+                    "`~/.config/fcitx5/config` 的 `[Behavior/DisabledAddons]` 中禁用了 `kimpanel`。"
+                    "即使 GNOME 侧已启用 `kimpanel@kde.org` 扩展，Fcitx5 也会被迫回退到 `classicui`，导致候选框无法跟随光标。"
+                ),
+                suggestion_en="Run `imedoc fix` to re-enable `kimpanel` in `~/.config/fcitx5/config` and reload Fcitx5 (`fcitx5-remote -r`).",
+                suggestion_zh="运行 `imedoc fix` 自动从禁用列表移除 `kimpanel` 并重载 Fcitx5（`fcitx5-remote -r`）。",
+                auto_fixable=True,
+                fix_category="behavior",
+            )
+        )
+
+    # IME026: Conflicting ~/.config/*-flags.conf forcing Wayland Ozone on GNOME Wayland + Fcitx5
+    if (
+        snapshot.desktop == "gnome"
+        and snapshot.session_type == "wayland"
+        and fw == "fcitx5"
+        and snapshot.wayland_ozone_flags_files
+    ):
+        files_str = ", ".join(Path(p).name for p in snapshot.wayland_ozone_flags_files)
+        findings.append(
+            Finding(
+                code="IME026",
+                severity="WARN",
+                title_en=f"Wayland Ozone flags in `~/.config/*-flags.conf` conflict with Fcitx5 on GNOME Wayland ({files_str})",
+                title_zh=f"`~/.config/*-flags.conf` 强制启用了 Wayland Ozone，与 GNOME Wayland + Fcitx5 冲突（{files_str}）",
+                detail_en=(
+                    f"Detected `--ozone-platform=wayland`, `--ozone-platform-hint=auto`, or `--enable-wayland-ime` in: {', '.join(snapshot.wayland_ozone_flags_files)}. "
+                    "Because GNOME Mutter does not expose `zwp_input_method_v2` to Fcitx5, forcing native Wayland mode in Chromium/Electron apps causes candidate boxes to drift to the corner or fail to follow the cursor."
+                ),
+                detail_zh=(
+                    f"在 {', '.join(snapshot.wayland_ozone_flags_files)} 中检测到 `--ozone-platform=wayland` / `--ozone-platform-hint=auto` / `--enable-wayland-ime`。"
+                    "由于 GNOME Mutter 未对 Fcitx5 开放 `zwp_input_method_v2`，强制 Chromium/Electron 走原生 Wayland 会导致候选框跑偏或无法跟随光标。"
+                ),
+                suggestion_en="Remove native Wayland Ozone flags from those `*-flags.conf` files (use XWayland via `imedoc fix`) or switch GNOME Wayland to `ibus-rime`.",
+                suggestion_zh="请从上述 `*-flags.conf` 中移除强制 Wayland 参数（配合 `imedoc fix` 走 XWayland），或在 GNOME Wayland 下改用 `ibus-rime`。",
+            )
+        )
+
+    # IME027: Fcitx5 classicui `PerScreenDPI=False` causes candidate box offset on HiDPI / fractional scaling
+    if fw == "fcitx5" and snapshot.fcitx5_classicui_per_screen_dpi is False:
+        findings.append(
+            Finding(
+                code="IME027",
+                severity="WARN",
+                title_en="Fcitx5 `classicui` has `PerScreenDPI=False` (causes candidate box drift on HiDPI / fractional scaling)",
+                title_zh="Fcitx5 `classicui` 配置了 `PerScreenDPI=False`（高分屏/分数缩放下会导致候选框偏移）",
+                detail_en=(
+                    "`~/.config/fcitx5/conf/classicui.conf` explicitly sets `PerScreenDPI=False`. "
+                    "On HiDPI or 125%/150% fractional-scaled displays, disabling per-screen DPI makes classicui miscalculate popup coordinates and font scaling."
+                ),
+                detail_zh=(
+                    "`~/.config/fcitx5/conf/classicui.conf` 中显式设置了 `PerScreenDPI=False`。"
+                    "在 125%/150%/200% 高分屏或双屏混用场景下，这会导致候选框坐标偏移与缩放错位。"
+                ),
+                suggestion_en="Run `imedoc fix` to set `PerScreenDPI=True` in `~/.config/fcitx5/conf/classicui.conf` and reload Fcitx5.",
+                suggestion_zh="运行 `imedoc fix` 将 `~/.config/fcitx5/conf/classicui.conf` 中的 `PerScreenDPI` 修正为 `True` 并重载 Fcitx5。",
+                auto_fixable=True,
+                fix_category="behavior",
             )
         )
 

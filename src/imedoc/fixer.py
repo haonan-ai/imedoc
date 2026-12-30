@@ -92,6 +92,63 @@ def patch_fcitx5_config_behavior(existing: str | None) -> str:
     return "\n".join(out).rstrip("\n") + "\n"
 
 
+def patch_fcitx5_enable_kimpanel(existing: str | None) -> str:
+    """Losslessly remove `kimpanel` from [Behavior/DisabledAddons] and re-index remaining items."""
+    if not existing:
+        return ""
+    lines = existing.splitlines()
+    out: list[str] = []
+    in_disabled = False
+    disabled_vals: list[str] = []
+
+    def _flush_disabled() -> None:
+        for idx, val in enumerate(disabled_vals):
+            out.append(f"{idx}={val}")
+        disabled_vals.clear()
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_disabled:
+                _flush_disabled()
+            in_disabled = stripped == "[Behavior/DisabledAddons]"
+            out.append(line)
+            continue
+        if in_disabled and not stripped.startswith("#") and "=" in stripped:
+            _, val = stripped.split("=", 1)
+            tok = val.strip()
+            if tok.lower() != "kimpanel" and tok:
+                disabled_vals.append(tok)
+            continue
+        out.append(line)
+
+    if in_disabled:
+        _flush_disabled()
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def patch_classicui_per_screen_dpi(existing: str | None) -> str:
+    """Losslessly set PerScreenDPI=True in ~/.config/fcitx5/conf/classicui.conf."""
+    if not existing or not existing.strip():
+        return "PerScreenDPI=True\n"
+    lines = existing.splitlines()
+    out: list[str] = []
+    replaced = False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped.startswith("#") and "=" in stripped:
+            k, _ = stripped.split("=", 1)
+            if k.strip() == "PerScreenDPI":
+                if not replaced:
+                    out.append("PerScreenDPI=True")
+                    replaced = True
+                continue
+        out.append(line)
+    if not replaced:
+        out.append("PerScreenDPI=True")
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
 def _infer_xkb_layout(snapshot: SystemSnapshot, existing_profile: str | None) -> str:
     """Preserve user's existing non-US XKB keyboard layout (e.g. gb, de, jp, us-dvorak) if present."""
     if existing_profile:
@@ -297,24 +354,61 @@ def plan_fixes(
                 )
             )
 
-    # 2.6 Set smooth Fcitx5 [Behavior] defaults (ActiveByDefault=True, ShareInputState=All)
-    if include_behavior and fw == "fcitx5" and (
+    # 2.6 Set smooth Fcitx5 [Behavior] defaults & re-enable kimpanel on GNOME if disabled
+    need_behavior_patch = (
         snapshot.fcitx5_active_by_default is not True
         or snapshot.fcitx5_share_input_state not in {"All", "Program"}
-    ):
+    )
+    need_kimpanel_reenable = (
+        snapshot.desktop == "gnome"
+        and "kimpanel" in {a.lower() for a in snapshot.fcitx5_disabled_addons}
+    )
+    if include_behavior and fw == "fcitx5" and (need_behavior_patch or need_kimpanel_reenable):
         cfg_file = home / ".config/fcitx5/config"
         orig_cfg = cfg_file.read_text(encoding="utf-8", errors="replace") if cfg_file.is_file() else None
-        desired_cfg = patch_fcitx5_config_behavior(orig_cfg)
+        desired_cfg = orig_cfg or ""
+        if need_behavior_patch:
+            desired_cfg = patch_fcitx5_config_behavior(desired_cfg)
+        if need_kimpanel_reenable:
+            desired_cfg = patch_fcitx5_enable_kimpanel(desired_cfg)
         if orig_cfg != desired_cfg:
+            desc_en = (
+                "Update ~/.config/fcitx5/config (enable ActiveByDefault/ShareInputState and re-enable kimpanel for GNOME)"
+                if need_kimpanel_reenable
+                else "Enable ActiveByDefault=True & ShareInputState=All in ~/.config/fcitx5/config so apps stay in CJK mode across window switches"
+            )
+            desc_zh = (
+                "更新 ~/.config/fcitx5/config（开启默认激活/全局共享并恢复 GNOME 所需 kimpanel 插件）"
+                if need_kimpanel_reenable
+                else "在 ~/.config/fcitx5/config 中开启默认激活与全局共享输入状态（切换/重开应用不再跳回英文）"
+            )
             actions.append(
                 FileFixAction(
                     action_id="behavior:fcitx5-config",
                     category="behavior",
                     target_path=cfg_file,
-                    description_en="Enable ActiveByDefault=True & ShareInputState=All in ~/.config/fcitx5/config so apps stay in CJK mode across window switches",
-                    description_zh="在 ~/.config/fcitx5/config 中开启默认激活与全局共享输入状态（切换/重开应用不再跳回英文）",
+                    description_en=desc_en,
+                    description_zh=desc_zh,
                     original_content=orig_cfg,
                     new_content=desired_cfg,
+                )
+            )
+
+    # 2.7 Fix classicui PerScreenDPI=False so candidate boxes track cursor accurately on HiDPI/fractional scaling
+    if include_behavior and fw == "fcitx5" and snapshot.fcitx5_classicui_per_screen_dpi is False:
+        cui_file = home / ".config/fcitx5/conf/classicui.conf"
+        orig_cui = cui_file.read_text(encoding="utf-8", errors="replace") if cui_file.is_file() else None
+        desired_cui = patch_classicui_per_screen_dpi(orig_cui)
+        if orig_cui != desired_cui:
+            actions.append(
+                FileFixAction(
+                    action_id="behavior:classicui-dpi",
+                    category="behavior",
+                    target_path=cui_file,
+                    description_en="Set PerScreenDPI=True in ~/.config/fcitx5/conf/classicui.conf for accurate HiDPI candidate positioning",
+                    description_zh="在 ~/.config/fcitx5/conf/classicui.conf 中开启 PerScreenDPI=True 修复高分屏候选框偏移",
+                    original_content=orig_cui,
+                    new_content=desired_cui,
                 )
             )
 
