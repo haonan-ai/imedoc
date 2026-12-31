@@ -984,6 +984,62 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME028: Rime *.custom.yaml edited more recently than build/*.yaml (or build/ missing — needs Redeploy)
+    stale_rime_items: list[str] = []
+    for rfw, markers in snapshot.rime_dirs.items():
+        if fw in {"fcitx5", "ibus"} and rfw != fw:
+            continue
+        for mk in markers:
+            if mk.startswith("rime-needs-deploy:"):
+                stale_rime_items.append(f"{rfw}:{mk.split(':', 1)[1]}")
+    if stale_rime_items:
+        joined = ", ".join(stale_rime_items[:4])
+        redeploy_cmd = "fcitx5-remote -r" if fw == "fcitx5" else "ibus restart"
+        findings.append(
+            Finding(
+                code="IME028",
+                severity="WARN",
+                title_en=f"Rime user config modified without redeploy ({joined})",
+                title_zh=f"Rime 自定义配置尚未重新部署生效（{joined}）",
+                detail_en=(
+                    "One or more Rime `*.custom.yaml` files are newer than compiled `build/*.yaml` outputs "
+                    "(or `build/` has not been generated yet). Edits to schema, page size, or Double Pinyin will stay inactive until Rime redeploys."
+                ),
+                detail_zh=(
+                    "检测到 Rime 的 `*.custom.yaml` 修改时间晚于 `build/*.yaml` 编译产物（或尚未生成 `build/` 目录）。"
+                    "未重新部署前，双拼方案、候选词数量或词库配置不会生效。"
+                ),
+                suggestion_en=f"Trigger Rime Deploy from the tray menu (or reload via `{redeploy_cmd}`).",
+                suggestion_zh=f"请在状态栏右键 Rime 图标点击「重新部署 / Deploy」（或执行 `{redeploy_cmd}` 重载）。",
+            )
+        )
+
+    # IME029: Niri Wayland compositor missing `spawn-at-startup "fcitx5"` in ~/.config/niri/config.kdl
+    if (
+        snapshot.desktop == "niri"
+        and fw == "fcitx5"
+        and snapshot.niri_conf_exists
+        and not snapshot.niri_has_fcitx5_spawn
+    ):
+        findings.append(
+            Finding(
+                code="IME029",
+                severity="WARN",
+                title_en="Niri `config.kdl` does not start `fcitx5` via `spawn-at-startup`",
+                title_zh="Niri `config.kdl` 缺少 `spawn-at-startup \"fcitx5\"` 自启动项",
+                detail_en=(
+                    "Niri does not automatically run `~/.config/autostart/*.desktop` entries. "
+                    "Without `spawn-at-startup \"fcitx5\" \"-d\"` in `~/.config/niri/config.kdl`, Fcitx5 may not start on login."
+                ),
+                detail_zh=(
+                    "Niri Wayland 合成器默认不执行 `~/.config/autostart/*.desktop`。"
+                    "若未在 `~/.config/niri/config.kdl` 中添加 `spawn-at-startup \"fcitx5\" \"-d\"`，登录后输入法常无法自动启动。"
+                ),
+                suggestion_en='Add `spawn-at-startup "fcitx5" "-d"` to `~/.config/niri/config.kdl` and reload Niri.',
+                suggestion_zh='在 `~/.config/niri/config.kdl` 中添加 `spawn-at-startup "fcitx5" "-d"` 并重新登录。',
+            )
+        )
+
     if not findings:
         findings.append(
             Finding(

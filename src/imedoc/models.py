@@ -73,6 +73,8 @@ class SystemSnapshot:
     kde_wayland_im: str = ""
     hyprland_conf_exists: bool = False
     hyprland_has_fcitx5_exec: bool = False
+    niri_conf_exists: bool = False
+    niri_has_fcitx5_spawn: bool = False
     fcitx5_profile_ims: tuple[str, ...] = ()
     fcitx5_active_by_default: bool | None = None
     fcitx5_share_input_state: str = ""
@@ -155,6 +157,8 @@ class SystemSnapshot:
             "kde_wayland_im": self.kde_wayland_im,
             "hyprland_conf_exists": self.hyprland_conf_exists,
             "hyprland_has_fcitx5_exec": self.hyprland_has_fcitx5_exec,
+            "niri_conf_exists": self.niri_conf_exists,
+            "niri_has_fcitx5_spawn": self.niri_has_fcitx5_spawn,
             "gnome_input_sources": [list(pair) for pair in self.gnome_input_sources],
             "installed_apps": [
                 {

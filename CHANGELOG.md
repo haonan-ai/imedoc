@@ -2,6 +2,12 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.16.0] - 2026-12-31
+
+### Added
+- **`IME028`: Stale/un-redeployed Rime `*.custom.yaml` detector**: Automatically compares `*.custom.yaml` mtimes against `build/*.yaml` inside `~/.local/share/fcitx5/rime` and `~/.config/ibus/rime` (or flags missing `build/`), catching the #1 reason edited Rime schemas/Double Pinyin tweaks silently fail to take effect.
+- **`IME029`: Niri Wayland compositor support**: Recognizes `niri` in desktop detection and checks `~/.config/niri/config.kdl` for `spawn-at-startup "fcitx5"` (ignoring KDL `//` comments).
+
 ## [0.15.0] - 2026-12-30
 
 ### Added

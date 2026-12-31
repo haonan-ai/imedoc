@@ -67,6 +67,8 @@ def normalize_desktop(raw: str) -> str:
         return "sway"
     if "hyprland" in low:
         return "hyprland"
+    if "niri" in low:
+        return "niri"
     if "cinnamon" in low:
         return "cinnamon"
     if "mate" in low:
@@ -429,6 +431,23 @@ class SystemProbe:
                 return True, True
         return True, False
 
+    def _detect_niri_fcitx5(self) -> tuple[bool, bool]:
+        nconf = self.home_dir / ".config/niri/config.kdl"
+        if not nconf.is_file():
+            return False, False
+        try:
+            text = nconf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return True, False
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("//"):
+                continue
+            code = stripped.split("//", 1)[0].strip().lower()
+            if code.startswith("spawn-at-startup") and "fcitx5" in code:
+                return True, True
+        return True, False
+
     def _detect_bottles(self) -> list[BottleInfo]:
         roots = [
             (self.home_dir / ".var/app/com.usebottles.bottles/data/bottles/bottles", True),
@@ -618,6 +637,26 @@ class SystemProbe:
                     markers.append(f"yaml-tab-indent:{fname}")
                 if non_comment_lines > 0 and not has_patch_key:
                     markers.append(f"yaml-missing-patch:{fname}")
+            # Detect stale/missing Rime build/ when *.custom.yaml was edited without redeploying
+            custom_files = [d / n for n in sorted(names) if n.endswith(".custom.yaml") and (d / n).is_file()]
+            if custom_files:
+                build_dir = d / "build"
+                build_yamls: list[Path] = []
+                if build_dir.is_dir():
+                    try:
+                        build_yamls = [p for p in build_dir.glob("*.yaml") if p.is_file()]
+                    except OSError:
+                        build_yamls = []
+                if not build_yamls:
+                    markers.append(f"rime-needs-deploy:missing-build:{custom_files[0].name}")
+                else:
+                    try:
+                        newest_build = max(p.stat().st_mtime for p in build_yamls)
+                        stale = [p.name for p in custom_files if p.stat().st_mtime > newest_build + 1.0]
+                    except OSError:
+                        stale = []
+                    for sf in stale:
+                        markers.append(f"rime-needs-deploy:{sf}")
             if not markers and names:
                 markers.append("custom-or-default")
             result[fw] = markers
@@ -742,6 +781,7 @@ class SystemProbe:
         autostart = (self.home_dir / ".config/autostart/fcitx5.desktop").is_file()
         kde_kwinrc_exists, kde_wayland_im = self._detect_kde_wayland_im()
         hyprland_conf_exists, hyprland_has_fcitx5_exec = self._detect_hyprland_fcitx5()
+        niri_conf_exists, niri_has_fcitx5_spawn = self._detect_niri_fcitx5()
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
         fcitx5_disabled_addons = self._detect_fcitx5_disabled_addons()
@@ -788,6 +828,8 @@ class SystemProbe:
             kde_wayland_im=kde_wayland_im,
             hyprland_conf_exists=hyprland_conf_exists,
             hyprland_has_fcitx5_exec=hyprland_has_fcitx5_exec,
+            niri_conf_exists=niri_conf_exists,
+            niri_has_fcitx5_spawn=niri_has_fcitx5_spawn,
             fcitx5_profile_ims=fcitx5_profile_ims,
             fcitx5_active_by_default=fcitx5_active_by_default,
             fcitx5_share_input_state=fcitx5_share_input_state,
