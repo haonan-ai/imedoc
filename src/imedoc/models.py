@@ -88,6 +88,9 @@ class SystemSnapshot:
     rime_builtin_octagram: bool = False
     installed_apps: list[InstalledApp] = field(default_factory=list)
     bottles: list[BottleInfo] = field(default_factory=list)
+    xinputrc_im: str = ""
+    wezterm_ime_disabled: bool = False
+    kitty_installed: bool = False
     home_dir: Path = field(default_factory=Path.home)
 
     @property
@@ -159,6 +162,9 @@ class SystemSnapshot:
             "hyprland_has_fcitx5_exec": self.hyprland_has_fcitx5_exec,
             "niri_conf_exists": self.niri_conf_exists,
             "niri_has_fcitx5_spawn": self.niri_has_fcitx5_spawn,
+            "xinputrc_im": self.xinputrc_im,
+            "wezterm_ime_disabled": self.wezterm_ime_disabled,
+            "kitty_installed": self.kitty_installed,
             "gnome_input_sources": [list(pair) for pair in self.gnome_input_sources],
             "installed_apps": [
                 {

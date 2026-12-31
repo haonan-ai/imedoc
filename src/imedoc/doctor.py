@@ -1040,6 +1040,70 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME030: Stale ~/.xinputrc (im-config) pinning a different framework from active IME
+    if snapshot.xinputrc_im and fw in {"fcitx5", "ibus"}:
+        x_im = snapshot.xinputrc_im
+        mismatch = (fw == "fcitx5" and x_im in {"ibus", "fcitx"}) or (
+            fw == "ibus" and x_im in {"fcitx5", "fcitx"}
+        )
+        if mismatch:
+            findings.append(
+                Finding(
+                    code="IME030",
+                    severity="WARN",
+                    title_en=f"Stale `~/.xinputrc` pins `run_im {x_im}` while active stack is `{fw}`",
+                    title_zh=f"残留的 `~/.xinputrc` 仍锁定 `run_im {x_im}`，与当前 `{fw}` 冲突",
+                    detail_en=(
+                        f"`~/.xinputrc` (written by `im-config`) runs `{x_im}` at session login, which can silently "
+                        f"override environment variables or launch the wrong IME daemon alongside `{fw}`."
+                    ),
+                    detail_zh=(
+                        f"`~/.xinputrc`（由 `im-config` 生成）仍在登录时拉起 `{x_im}`，"
+                        f"容易覆盖环境变量或在后台同时拉起旧输入法守护进程导致 `{fw}` 异常。"
+                    ),
+                    suggestion_en=f"Run `im-config -n {fw}` (or remove stale `~/.xinputrc`) and re-login.",
+                    suggestion_zh=f"请执行 `im-config -n {fw}`（或删除残留 `~/.xinputrc`）后重新登录。",
+                )
+            )
+
+    # IME031: Kitty (X11 missing GLFW_IM_MODULE=ibus) or WezTerm (`use_ime = false`) CJK IME trap
+    glfw_val = snapshot.process_env.get("GLFW_IM_MODULE", "").strip().lower()
+    if not glfw_val:
+        for occ in snapshot.env_occurrences:
+            if occ.key == "GLFW_IM_MODULE":
+                glfw_val = occ.value.strip().lower()
+    kitty_missing_glfw = (
+        snapshot.kitty_installed
+        and snapshot.session_type == "x11"
+        and fw in {"fcitx5", "ibus"}
+        and glfw_val != "ibus"
+    )
+    if snapshot.wezterm_ime_disabled or kitty_missing_glfw:
+        reasons_en: list[str] = []
+        reasons_zh: list[str] = []
+        if snapshot.wezterm_ime_disabled:
+            reasons_en.append("WezTerm config explicitly sets `use_ime = false` (blocks CJK IME completely)")
+            reasons_zh.append("WezTerm 配置中显式写了 `use_ime = false`（会彻底禁用中文输入法）")
+        if kitty_missing_glfw:
+            reasons_en.append(
+                f"Kitty on X11 requires `GLFW_IM_MODULE=ibus` even when using `{fw}` (current: `{glfw_val or 'unset'}`)"
+            )
+            reasons_zh.append(
+                f"Kitty 在 X11 下即使使用 `{fw}` 也必须设置 `GLFW_IM_MODULE=ibus`（当前为 `{glfw_val or '未设置'}`）"
+            )
+        findings.append(
+            Finding(
+                code="IME031",
+                severity="WARN",
+                title_en="Terminal CJK IME configuration issue detected (Kitty / WezTerm)",
+                title_zh="检测到终端中文输入法配置阻断（Kitty / WezTerm）",
+                detail_en="; ".join(reasons_en) + ".",
+                detail_zh="；".join(reasons_zh) + "。",
+                suggestion_en="Set `use_ime = true` in `wezterm.lua`, and export `GLFW_IM_MODULE=ibus` in `~/.config/environment.d/` for Kitty on X11.",
+                suggestion_zh="请将 `wezterm.lua` 改为 `use_ime = true`，并在 X11 下为 Kitty 在 `~/.config/environment.d/` 中配置 `GLFW_IM_MODULE=ibus`。",
+            )
+        )
+
     if not findings:
         findings.append(
             Finding(

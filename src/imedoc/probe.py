@@ -804,6 +804,10 @@ class SystemProbe:
 
         proc_env = {k: self.env[k] for k in IME_ENV_KEYS if k in self.env}
 
+        xinputrc_im = self._detect_xinputrc_im()
+        wezterm_ime_disabled = self._detect_wezterm_ime_disabled()
+        kitty_installed = self._detect_kitty_installed()
+
         return SystemSnapshot(
             os_id=os_id,
             os_id_like=os_id_like,
@@ -843,5 +847,51 @@ class SystemProbe:
             rime_builtin_octagram=rime_builtin_octagram,
             installed_apps=self._detect_installed_apps(),
             bottles=self._detect_bottles(),
+            xinputrc_im=xinputrc_im,
+            wezterm_ime_disabled=wezterm_ime_disabled,
+            kitty_installed=kitty_installed,
             home_dir=self.home_dir,
         )
+
+    def _detect_xinputrc_im(self) -> str:
+        p = self.home_dir / ".xinputrc"
+        if not p.is_file():
+            return ""
+        try:
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return ""
+        for raw in txt.splitlines():
+            ln = raw.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            m = re.match(r"^run_im\s+([A-Za-z0-9_-]+)", ln)
+            if m:
+                return m.group(1).strip().lower()
+        return ""
+
+    def _detect_wezterm_ime_disabled(self) -> bool:
+        for rel in (".config/wezterm/wezterm.lua", ".wezterm.lua"):
+            p = self.home_dir / rel
+            if not p.is_file():
+                continue
+            try:
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for raw in txt.splitlines():
+                ln = raw.split("--", 1)[0]
+                if re.search(r"\buse_ime\s*=\s*false\b", ln):
+                    return True
+        return False
+
+    def _detect_kitty_installed(self) -> bool:
+        for p in (
+            self._sys_path("/usr/share/applications/kitty.desktop"),
+            self._sys_path("/usr/local/share/applications/kitty.desktop"),
+            self.home_dir / ".local/share/applications/kitty.desktop",
+            self.home_dir / ".config/kitty/kitty.conf",
+        ):
+            if p.is_file():
+                return True
+        return False

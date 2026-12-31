@@ -2,6 +2,12 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.17.0] - 2026-12-31
+
+### Added
+- **`IME030`: Stale `~/.xinputrc` (`im-config`) conflict detector**: Inspects `~/.xinputrc` for `run_im ibus` / `run_im fcitx` (Fcitx 4) conflicting with the active `fcitx5` / `ibus` stack and provides exact `im-config -n <fw>` cleanup commands.
+- **`IME031`: Kitty & WezTerm CJK IME trap detector**: Flags explicit `use_ime = false` in `~/.config/wezterm/wezterm.lua` / `~/.wezterm.lua` (ignoring `--` Lua comments) and missing `GLFW_IM_MODULE=ibus` for Kitty on X11 sessions (even when using Fcitx5 via its IBus portal).
+
 ## [0.16.0] - 2026-12-31
 
 ### Added
