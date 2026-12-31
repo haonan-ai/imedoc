@@ -130,7 +130,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (29 rules + JSON/MD/HTML)** | **Yes** | **Yes (34 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (31 rules + JSON/MD/HTML)** | **Yes** | **Yes (34 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |
@@ -148,7 +148,7 @@ Hit a desktop app, Wayland compositor, or Linux distro that `imedoc` doesn't cov
 
 ## Linux Desktop Day-1 Companion Tools
 
-- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — Zero-dependency Linux HiDPI fractional scaling & CJK font rendering doctor (28 rules across 28 apps, offline `calc` scaling planner, 1px sharpness check card, SHA-256 rollback).
+- **[`crispdesk`](https://github.com/haonan-ai/crispdesk)** — Zero-dependency Linux HiDPI fractional scaling & CJK font rendering doctor (31 rules across 28 apps, Chromium 140+ native Wayland version detection, `crispdesk ui` local Web UI, offline `calc` scaling planner, 1px sharpness check card, SHA-256 rollback).
 - **[`dualbootdoc`](https://github.com/haonan-ai/dualbootdoc)** — Zero-dependency Windows + Linux dual-boot & laptop sleep/wake health doctor (27 read-only rules: 8h clock drift, NTFS Fast Startup lock, BitLocker, GRUB/`systemd-boot`/UEFI `BootOrder`, Bluetooth re-pair, `s2idle`/lid-switch/NVIDIA suspend) + safe Windows `.reg` generator.
 
 ---
