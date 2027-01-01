@@ -166,6 +166,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tune.add_argument("--hotkey", choices=tuple(sorted(HOTKEY_MAP.keys())), default=None, help="Set Fcitx5 toggle hotkey (avoids IDE Ctrl+Space conflict).")
     p_tune.add_argument("--page-size", type=int, choices=range(3, 11), metavar="3..10", default=None, help="Rime candidates per page (e.g. 6, 7, or 9).")
     p_tune.add_argument("--schema", choices=ALL_SCHEMA_CHOICES, default=None, help="Switch Rime/Wanxiang layout (full/flypy/zrm/mspy/sogou/abc/jiajia/ziguang/gbpy/wxsp).")
+    p_tune.add_argument("--slim-rime-ice", action="store_true", help="Comment out heavy cn_dicts/tencent & cn_dicts/others in rime_ice.dict.yaml (reversible).")
     p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
 
     # ui
@@ -571,7 +572,7 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     if all(
         v is None
         for v in (args.layout, args.font, args.hidpi, args.theme, args.hotkey, args.page_size, args.schema)
-    ):
+    ) and not getattr(args, "slim_rime_ice", False):
         hint = (
             "未指定调优参数。示例：imedoc tune --layout horizontal --hidpi --font \"Noto Sans CJK SC 13\" --page-size 7 --hotkey super+space"
             if lang == "zh"
@@ -590,6 +591,7 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             hotkey=args.hotkey,
             page_size=args.page_size,
             schema=args.schema,
+            slim_rime_ice=getattr(args, "slim_rime_ice", False),
         )
         ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
     except ValueError as exc:

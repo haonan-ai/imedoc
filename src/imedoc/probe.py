@@ -604,6 +604,23 @@ class SystemProbe:
                 names = set()
             if "rime_ice.schema.yaml" in names or "rime_ice.dict.yaml" in names:
                 markers.append("rime-ice")
+                dict_file = d / "rime_ice.dict.yaml"
+                if dict_file.is_file():
+                    try:
+                        dict_raw = dict_file.read_text(encoding="utf-8", errors="ignore")
+                    except OSError:
+                        dict_raw = ""
+                    heavy_tables: list[str] = []
+                    for ln in dict_raw.splitlines():
+                        s = ln.strip()
+                        if not s or s.startswith("#"):
+                            continue
+                        if re.match(r"^-\s+cn_dicts/(tencent|others)\b", s):
+                            tbl = s.split("cn_dicts/", 1)[1].split()[0].strip()
+                            if tbl not in heavy_tables:
+                                heavy_tables.append(tbl)
+                    if heavy_tables:
+                        markers.append("rime-ice-heavy-dicts:" + ",".join(heavy_tables))
             if "rime_frost.schema.yaml" in names or "rime_frost.dict.yaml" in names:
                 markers.append("rime-frost")
             if any("wanxiang" in n for n in names):

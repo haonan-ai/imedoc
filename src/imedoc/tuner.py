@@ -575,6 +575,20 @@ def apply_gnome_input_sources(
     return True, cmd_str
 
 
+def slim_rime_ice_dict_yaml(content: str) -> str:
+    """Idempotently comment out heavy long-tail tables (`tencent`, `others`) in `rime_ice.dict.yaml`."""
+    out_lines: list[str] = []
+    for line in content.splitlines():
+        m = re.match(r"^(\s*)-\s+(cn_dicts/(?:tencent|others)\b.*)$", line)
+        if m:
+            indent, rest = m.group(1), m.group(2)
+            out_lines.append(f"{indent}# [imedoc slim] - {rest}")
+        else:
+            out_lines.append(line)
+    trailing = "\n" if content.endswith("\n") or out_lines else ""
+    return "\n".join(out_lines) + trailing
+
+
 def plan_tune_actions(
     snapshot: SystemSnapshot,
     *,
@@ -585,6 +599,7 @@ def plan_tune_actions(
     hotkey: str | None = None,
     page_size: int | None = None,
     schema: str | None = None,
+    slim_rime_ice: bool = False,
 ) -> list[FileFixAction]:
     """Build reversible FileFixActions for `imedoc tune`."""
     home = snapshot.home_dir
@@ -697,6 +712,31 @@ def plan_tune_actions(
                             new_content=desired,
                         )
                     )
+
+    if slim_rime_ice:
+        candidate_dirs = (
+            [home / ".config/ibus/rime", home / ".local/share/fcitx5/rime"]
+            if fw == "ibus"
+            else [home / ".local/share/fcitx5/rime", home / ".config/ibus/rime"]
+        )
+        for rdir in candidate_dirs:
+            dict_file = rdir / "rime_ice.dict.yaml"
+            if not dict_file.is_file():
+                continue
+            orig_dict = dict_file.read_text(encoding="utf-8", errors="replace")
+            desired_dict = slim_rime_ice_dict_yaml(orig_dict)
+            if orig_dict != desired_dict:
+                actions.append(
+                    FileFixAction(
+                        action_id=f"tune:rime-ice-slim:{rdir.parent.name}",
+                        category="rime",
+                        target_path=dict_file,
+                        description_en=f"Slim `rime_ice.dict.yaml` (comment out heavy `cn_dicts/tencent` & `cn_dicts/others`) in {dict_file}",
+                        description_zh=f"无损精简雾凇词库（注释重型 `cn_dicts/tencent` 与 `cn_dicts/others`，保留核心词库）：{dict_file}",
+                        original_content=orig_dict,
+                        new_content=desired_dict,
+                    )
+                )
 
     return [a for a in actions if not a.is_noop]
 

@@ -1104,6 +1104,35 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME032: Heavy rime-ice long-tail dictionaries (cn_dicts/tencent, cn_dicts/others) causing slow deploy/RAM bloat
+    heavy_rime_hits: list[tuple[str, str]] = []
+    for rfw, rmarkers in snapshot.rime_dirs.items():
+        for mk in rmarkers:
+            if mk.startswith("rime-ice-heavy-dicts:"):
+                heavy_rime_hits.append((rfw, mk.split(":", 1)[1]))
+    if heavy_rime_hits:
+        hit_desc = ", ".join(f"{rfw} ({tbls})" for rfw, tbls in heavy_rime_hits)
+        findings.append(
+            Finding(
+                code="IME032",
+                severity="INFO",
+                title_en=f"Rime-Ice enables heavy long-tail dictionaries ({hit_desc})",
+                title_zh=f"雾凇拼音启用了大体积长尾词库（{hit_desc}），可能拖慢部署并增加内存占用",
+                detail_en=(
+                    "`rime_ice.dict.yaml` imports `cn_dicts/tencent` and/or `cn_dicts/others` by default. "
+                    "If deployment feels slow or candidates feel noisy/bloated, slimming out these long-tail tables keeps core `8105` + `base` + `ext` vocabulary lightweight."
+                ),
+                detail_zh=(
+                    "`rime_ice.dict.yaml` 默认启用了体积较大的 `cn_dicts/tencent` 或 `cn_dicts/others` 长尾词库。"
+                    "如果觉得部署慢、占内存或生僻候选词臃肿，可一键注释这两张表，仅保留核心 `8105` + `base` + `ext` 常用词库。"
+                ),
+                suggestion_en="Preview lossless slimming with `imedoc tune --slim-rime-ice --dry-run` (apply without `--dry-run`, reversible via `imedoc restore latest`), then redeploy Rime.",
+                suggestion_zh="可运行 `imedoc tune --slim-rime-ice --dry-run` 预览无损精简（去掉 `--dry-run` 应用，随时 `imedoc restore latest` 回滚），改完后重新部署 Rime 即可。",
+                auto_fixable=True,
+                fix_category="rime",
+            )
+        )
+
     if not findings:
         findings.append(
             Finding(

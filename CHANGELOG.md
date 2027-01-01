@@ -2,6 +2,12 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.18.0] - 2027-01-01
+
+### Added
+- **`IME032`: Heavy `rime-ice` (雾凇拼音) long-tail dictionary detector**: Detects active `cn_dicts/tencent` and `cn_dicts/others` imports in `rime_ice.dict.yaml` that slow down Rime deployment and inflate memory usage.
+- **Lossless one-command Rime-Ice slimming (`imedoc tune --slim-rime-ice`)**: Idempotently comments out heavy long-tail tables while keeping core `8105` + `base` + `ext` vocabulary, backed by SHA-256 snapshot rollback (`imedoc restore latest`).
+
 ## [0.17.0] - 2026-12-31
 
 ### Added
