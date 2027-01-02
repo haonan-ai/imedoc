@@ -136,10 +136,10 @@ imedoc restore latest
 
 ## Core Features
 
-- **35 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`) & Live Status (`imedoc status`)**:
-  Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status & disabled `kimpanel` addon (`IME025`), conflicting `*-flags.conf` Wayland Ozone overrides (`IME026`), `classicui` `PerScreenDPI=False` HiDPI candidate-box drift (`IME027`), KDE Plasma 6 `kwinrc` Virtual Keyboard (`IME020`) & legacy global IM banner (`IME022`), invalid `=fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` tokens (`IME021`, `IME024`), broken Rime `*.custom.yaml` syntax (`IME023`), missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, Flatpak/Bottles passthrough (`IME019`), missing `fonts-noto-cjk`, and broken app launchers.
-- **Composable Setup, Interactive Wizard & Local Web UI (`imedoc setup`, `imedoc ui`)**:
-  - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
+- **38 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`) & Live Status (`imedoc status`)**:
+  Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts & GNOME `ibus-daemon` crash-loops (`IME002`, zero-sudo user systemd drop-in), `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status & disabled `kimpanel` addon (`IME025`), conflicting `*-flags.conf` Wayland Ozone overrides (`IME026`), `classicui` `PerScreenDPI=False` HiDPI candidate-box drift (`IME027`), KDE Plasma 6 `kwinrc` Virtual Keyboard (`IME020`) & legacy global IM banner (`IME022`), invalid `=fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` tokens (`IME021`, `IME024`), broken Rime `*.custom.yaml` syntax (`IME023`), strict Snap sandbox bridge (`IME035`), Rime `librime < 1.16` character-by-character cursor editing (`IME036`), visible preedit caret (`IME037`), nested/missing Rime schema files (`IME038`), missing Fcitx5 toolkit frontends, Flatpak/Bottles passthrough (`IME019`), and broken app launchers.
+- **Composable Setup, Interactive Wizard & Desktop-Grade Local Web UI (`imedoc setup`, `imedoc ui [--stop]`)**:
+  - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`, single-instance App Menu reuse + graceful Quit button & `--stop`).
   - Built-in presets also remain available: `gnome-ibus-rime` (native GNOME Wayland stability), `fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-frost`, `ibus-frost`, `fcitx5-pinyin`, `ja-mozc`, and `ko-hangul` across `apt`, `pacman`, `dnf`/`rpm-ostree`, and `zypper`.
 - **Safe User-Local App Compatibility Fixer (`imedoc fix`, 42 tracked apps)**:
   Automatically scans and patches **42 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Firefox Snap, GIMP Snap, Microsoft Edge, Brave, Obsidian, SiYuan Note, Apifox, Postman, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Bilibili, YesPlayMusic, Steam, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
@@ -157,7 +157,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (35 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (42 apps + Snap/Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (38 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (42+ apps + any strict Snap / Flatpak / Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |
