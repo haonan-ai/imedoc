@@ -115,6 +115,7 @@ SHIFT_BEHAVIOR_CHOICES: tuple[str, ...] = ("commit_code", "inline_ascii", "clear
 
 PREEDIT_MODE_CHOICES: tuple[str, ...] = ("none", "composing", "preview")
 CLOUD_PINYIN_CHOICES: tuple[str, ...] = ("off", "baidu", "google")
+CURSOR_NAV_CHOICES: tuple[str, ...] = ("char", "syllable")
 
 # Verified against upstream fcitx/fcitx5-chinese-addons (im/pinyin/pinyin.h)
 FCITX5_SHUANGPIN_PROFILE_MAP: dict[str, str] = {
@@ -865,6 +866,148 @@ def slim_rime_ice_dict_yaml(content: str) -> str:
     return "\n".join(out_lines) + trailing
 
 
+def parse_semver_tuple(version_str: str) -> tuple[int, ...]:
+    """Parse leading numeric version components (e.g. '1.10.0+dfsg' -> (1, 10, 0))."""
+    m = re.search(r"(\d+(?:\.\d+)*)", version_str or "")
+    if not m:
+        return ()
+    return tuple(int(p) for p in m.group(1).split("."))
+
+
+def detect_librime_version(rime_dir: Path) -> str:
+    """Read librime version recorded by Rime in installation.yaml (e.g. '1.10.0')."""
+    inst = rime_dir / "installation.yaml"
+    if not inst.is_file():
+        return ""
+    try:
+        txt = inst.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    m = re.search(r"^\s*rime_version:\s*['\"]?([0-9]+(?:\.[0-9]+)+)['\"]?", txt, re.MULTILINE)
+    return m.group(1) if m else ""
+
+
+def detect_active_rime_schema(rime_dir: Path) -> str:
+    """Infer the active Rime schema id from default.custom.yaml or installed family."""
+    dc = rime_dir / "default.custom.yaml"
+    if dc.is_file():
+        try:
+            m = re.search(r"schema:\s*([A-Za-z0-9_]+)", dc.read_text(encoding="utf-8", errors="replace"))
+            if m:
+                return m.group(1)
+        except OSError:
+            pass
+    family = detect_rime_dict_family(rime_dir)
+    return {"wanxiang": "wanxiang", "rime-frost": "rime_frost"}.get(family, "rime_ice")
+
+
+def rime_needs_char_cursor_fix(rime_dir: Path) -> tuple[bool, str, str]:
+    """Return (needs_fix, active_schema, librime_ver) when Left/Right jumps syllables instead of chars.
+
+    On Ubuntu 24.04 / Debian (librime 1.10.x < 1.16.0), librime does not inherit default:/navigator
+    into schemas AND does not support rime-ice's `left_by_char_no_loop` action, so pressing Left/Right
+    inside a pinyin string jumps whole syllables instead of moving 1 character at a time.
+    """
+    if not rime_dir.is_dir():
+        return False, "", ""
+    schema = detect_active_rime_schema(rime_dir)
+    schema_file = rime_dir / f"{schema}.schema.yaml"
+    default_yaml = rime_dir / "default.yaml"
+    if not schema_file.is_file() and not default_yaml.is_file():
+        return False, schema, ""
+
+    # Respect any explicit user navigator binding in <schema>.custom.yaml
+    custom_file = rime_dir / f"{schema}.custom.yaml"
+    if custom_file.is_file():
+        try:
+            ct = custom_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            ct = ""
+        if re.search(r"navigator/bindings/Left\s*:", ct) or (
+            re.search(r"^\s*navigator\s*:", ct, re.MULTILINE) and re.search(r"^\s*Left\s*:", ct, re.MULTILINE)
+        ):
+            return False, schema, detect_librime_version(rime_dir)
+
+    librime_ver = detect_librime_version(rime_dir)
+    ver_tuple = parse_semver_tuple(librime_ver)
+    has_no_loop_in_default = False
+    for cand in (rime_dir / "build/default.yaml", default_yaml):
+        if cand.is_file():
+            try:
+                if "left_by_char_no_loop" in cand.read_text(encoding="utf-8", errors="replace"):
+                    has_no_loop_in_default = True
+                    break
+            except OSError:
+                pass
+
+    if ver_tuple and ver_tuple < (1, 16, 0):
+        return True, schema, librime_ver
+    if has_no_loop_in_default and not ver_tuple:
+        return True, schema, librime_ver
+    return False, schema, librime_ver
+
+
+def patch_rime_navigator_custom(existing: str | None, *, mode: str = "char") -> str:
+    """Losslessly patch navigator/bindings under `patch:` in <schema>.custom.yaml."""
+    if mode not in {"char", "syllable"}:
+        raise ValueError("Unsupported cursor_nav mode. Choose 'char' or 'syllable'.")
+    desired = (
+        {
+            "navigator/bindings/Left": "left_by_char",
+            "navigator/bindings/Right": "right_by_char",
+            "navigator/bindings/Shift+Left": "left_by_syllable",
+            "navigator/bindings/Shift+Right": "right_by_syllable",
+        }
+        if mode == "char"
+        else {
+            "navigator/bindings/Left": "left_by_syllable",
+            "navigator/bindings/Right": "right_by_syllable",
+            "navigator/bindings/Shift+Left": "left_by_char",
+            "navigator/bindings/Shift+Right": "right_by_char",
+        }
+    )
+
+    if not existing or not existing.strip():
+        lines = [
+            "# Managed by imedoc — enable character-by-character Left/Right cursor editing in Rime preedit",
+            "patch:",
+        ]
+        for k, v in desired.items():
+            lines.append(f"  {k}: {v}")
+        return "\n".join(lines) + "\n"
+
+    raw_lines = existing.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    has_patch = any(ln.strip() == "patch:" for ln in raw_lines)
+
+    for ln in raw_lines:
+        stripped = ln.strip()
+        replaced = False
+        for k, v in desired.items():
+            if stripped.startswith(f"{k}:"):
+                indent = len(ln) - len(ln.lstrip(" "))
+                pad = " " * (indent if indent > 0 else 2)
+                if k not in seen:
+                    out.append(f"{pad}{k}: {v}")
+                    seen.add(k)
+                replaced = True
+                break
+        if not replaced:
+            out.append(ln)
+
+    if not has_patch:
+        if out and out[-1].strip():
+            out.append("")
+        out.append("patch:")
+
+    for k, v in desired.items():
+        if k not in seen:
+            out.append(f"  {k}: {v}")
+
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
 def plan_tune_actions(
     snapshot: SystemSnapshot,
     *,
@@ -881,6 +1024,7 @@ def plan_tune_actions(
     preedit_mode: str | None = None,
     smart_punctuation: bool | None = None,
     cloud_pinyin: str | None = None,
+    cursor_nav: str | None = None,
 ) -> list[FileFixAction]:
     """Build reversible FileFixActions for `imedoc tune`."""
     home = snapshot.home_dir
@@ -943,6 +1087,32 @@ def plan_tune_actions(
                         description_zh=f"将 IBus-Rime 候选框设置为 `{layout}` 方向（{ibus_custom}）",
                         original_content=orig_ibus,
                         new_content=desired_ibus,
+                    )
+                )
+
+    if cursor_nav is not None:
+        rime_dir = home / ".config/ibus/rime" if fw == "ibus" else home / ".local/share/fcitx5/rime"
+        if rime_dir.is_dir():
+            family = detect_rime_dict_family(rime_dir)
+            if schema is not None and family != "wanxiang":
+                active_schema = (
+                    resolve_frost_schema(schema) if family == "rime-frost" else resolve_rime_schema(schema)
+                )
+            else:
+                active_schema = detect_active_rime_schema(rime_dir)
+            sc_file = rime_dir / f"{active_schema}.custom.yaml"
+            orig_sc = sc_file.read_text(encoding="utf-8", errors="replace") if sc_file.is_file() else None
+            desired_sc = patch_rime_navigator_custom(orig_sc, mode=cursor_nav)
+            if orig_sc != desired_sc:
+                actions.append(
+                    FileFixAction(
+                        action_id=f"tune:rime-cursor-nav-{active_schema}",
+                        category="rime",
+                        target_path=sc_file,
+                        description_en=f"Set Rime Left/Right preedit cursor movement to `{cursor_nav}` in {sc_file.name}",
+                        description_zh=f"将 Rime 拼音内左右方向键光标移动设为「{'按字母逐字' if cursor_nav == 'char' else '按音节跳转'}」（{sc_file.name}）",
+                        original_content=orig_sc,
+                        new_content=desired_sc,
                     )
                 )
 
@@ -1034,9 +1204,23 @@ def plan_tune_actions(
             label = ", ".join(fuzzy_pairs) if fuzzy_pairs else "none (cleared)"
             for sid in target_schemas:
                 sc_custom = rime_dir / f"{sid}.custom.yaml"
-                orig_sc = sc_custom.read_text(encoding="utf-8", errors="replace") if sc_custom.is_file() else None
-                desired_sc = patch_rime_fuzzy_custom(orig_sc, fuzzy_pairs)
-                if orig_sc != desired_sc:
+                existing_idx = next((i for i, a in enumerate(actions) if a.target_path == sc_custom), None)
+                disk_orig = sc_custom.read_text(encoding="utf-8", errors="replace") if sc_custom.is_file() else None
+                base_sc = actions[existing_idx].new_content if existing_idx is not None else disk_orig
+                desired_sc = patch_rime_fuzzy_custom(base_sc, fuzzy_pairs)
+                if existing_idx is not None:
+                    if desired_sc != actions[existing_idx].new_content:
+                        prev = actions[existing_idx]
+                        actions[existing_idx] = FileFixAction(
+                            action_id=prev.action_id,
+                            category=prev.category,
+                            target_path=sc_custom,
+                            description_en=f"{prev.description_en}; configure Rime fuzzy pinyin ({label})",
+                            description_zh=f"{prev.description_zh}，并配置模糊音：{label}",
+                            original_content=disk_orig,
+                            new_content=desired_sc,
+                        )
+                elif disk_orig != desired_sc:
                     actions.append(
                         FileFixAction(
                             action_id=f"tune:fuzzy:{sid}",
@@ -1044,7 +1228,7 @@ def plan_tune_actions(
                             target_path=sc_custom,
                             description_en=f"Configure Rime fuzzy pinyin ({label}) in {sc_custom.name}",
                             description_zh=f"在 {sc_custom.name} 中配置 Rime 模糊音：{label}",
-                            original_content=orig_sc,
+                            original_content=disk_orig,
                             new_content=desired_sc,
                         )
                     )

@@ -268,6 +268,19 @@ __INLINE_CSS__
 
             <div class="list-row">
               <div class="row-main">
+                <div class="row-title" data-i18n="hab_cursor_t">左右方向键移动拼音光标（Rime）</div>
+                <div class="row-sub" data-i18n="hab_cursor_d">打错中间字母（如 weishenm）时按 ←/→ 逐字移动删除，修复 Ubuntu 24.04 旧版引擎整音节跳转</div>
+              </div>
+              <div class="row-ctrl">
+                <div class="seg" id="seg-cursor-nav">
+                  <button type="button" data-val="char" data-i18n="nav_char">按字母逐字（推荐）</button>
+                  <button type="button" data-val="syllable" data-i18n="nav_syl">按音节跳转</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="list-row">
+              <div class="row-main">
                 <div class="row-title" data-i18n="hab_preedit_t">内嵌预编辑模式（防光标闪烁）</div>
                 <div class="row-sub" data-i18n="hab_preedit_d">关闭内嵌预编辑可缓解 VS Code、Cursor、终端和浏览器内打字的光标跳动</div>
               </div>

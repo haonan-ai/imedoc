@@ -96,6 +96,10 @@ const I18N = {
     opt_sh_inline: "临时行内英文输入",
     opt_sh_clear: "清空拼音并切英文",
     opt_sh_noop: "禁用左 Shift 防误触",
+    hab_cursor_t: "左右方向键移动拼音光标（Rime）",
+    hab_cursor_d: "打错中间字母（如 weishenm）时按 ←/→ 逐字移动删除，修复 Ubuntu 24.04 旧版引擎整音节跳转",
+    nav_char: "按字母逐字（推荐）",
+    nav_syl: "按音节跳转",
     hab_preedit_t: "内嵌预编辑模式（防光标闪烁）",
     hab_preedit_d: "关闭内嵌预编辑可缓解 VS Code、Cursor、终端和浏览器内打字的光标跳动",
     opt_pre_none: "关闭内嵌预编辑（推荐）",
@@ -253,6 +257,10 @@ const I18N = {
     opt_sh_inline: "Inline ASCII mode",
     opt_sh_clear: "Clear code & switch",
     opt_sh_noop: "Disable Left Shift",
+    hab_cursor_t: "Left/Right Cursor Navigation (Rime)",
+    hab_cursor_d: "Move 1 character at a time inside pinyin typos (fixes librime < 1.16 whole-syllable jump)",
+    nav_char: "By Character (Recommended)",
+    nav_syl: "By Syllable",
     hab_preedit_t: "Inline Preedit Mode (Anti-Flicker)",
     hab_preedit_d: "Disabling inline preedit stops cursor jitter in Electron, IDEs, and terminals",
     opt_pre_none: "Do not show inline preedit (Recommended)",
@@ -761,6 +769,9 @@ function syncAppearanceControls(settings) {
   document.querySelectorAll("#seg-cloud button").forEach((b) => {
     b.classList.toggle("active", b.dataset.val === (settings.cloud_pinyin || "off"));
   });
+  document.querySelectorAll("#seg-cursor-nav button").forEach((b) => {
+    b.classList.toggle("active", Boolean(settings.cursor_nav) && b.dataset.val === settings.cursor_nav);
+  });
 
   document.getElementById("hab-smart-punc").checked = Boolean(settings.smart_punctuation);
   document.getElementById("hab-hidpi").checked = Boolean(settings.hidpi);
@@ -934,6 +945,19 @@ function bindAppearanceControls() {
   document.getElementById("hab-shift").addEventListener("change", (e) => {
     if (!e.target.value) return;
     applyTuneInstant({ shift_behavior: e.target.value }, LANG === "zh" ? "已更新左 Shift 切中英行为" : "Updated Left-Shift behavior");
+  });
+
+  document.querySelectorAll("#seg-cursor-nav button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#seg-cursor-nav button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      applyTuneInstant(
+        { cursor_nav: btn.dataset.val },
+        LANG === "zh"
+          ? `已设置拼音光标移动方式：${btn.textContent}`
+          : `Rime cursor navigation set to ${btn.dataset.val}`
+      );
+    });
   });
 
   document.getElementById("hab-preedit").addEventListener("change", (e) => {

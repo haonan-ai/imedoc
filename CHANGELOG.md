@@ -2,6 +2,16 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.37.0] - 2027-01-02
+
+### Added
+- **Rime Left/Right Character-by-Character Cursor Editing Fix (`IME036`, `tuner.py`, `doctor.py`, `fixer.py`, `status.py`, `cli.py`, `webui.py`)**:
+  - Diagnoses why pressing `←`/`→` inside a pinyin string (e.g. fixing a typo in `weishenm`) jumps whole syllables on Ubuntu 24.04 / Debian (`librime 1.10.0 < 1.16.0`): upstream `rime-ice` uses `left_by_char_no_loop` in `default.yaml`, which older `librime` neither supports nor inherits into schemas.
+  - `imedoc fix` / Web UI now patches the active user `<schema>.custom.yaml` with `navigator/bindings/Left: left_by_char`, `Right: right_by_char`, `Shift+Left: left_by_syllable`, `Shift+Right: right_by_syllable` (zero Git conflict, fully reversible), and automatically runs `rime_deployer --build` + `fcitx5-remote -r`.
+  - Added `--cursor-nav {char,syllable}` to `imedoc tune`, `--no-rime` to `imedoc fix`, real on-disk `cursor_nav` readback in `read_current_settings()`, and a bilingual `按字母逐字 / 按音节跳转` segmented control in Web UI `外观与习惯`.
+- **Fcitx5-Rime Visible Preedit Cursor Popup Default (`IME037`, `doctor.py`, `fixer.py`)**:
+  - Detects active Rime setups without an explicit `PreeditMode=` in `~/.config/fcitx5/conf/rime.conf` (where default inline preedit hides the edit caret `|` inside Chrome/Electron/VS Code/terminals) and offers one-click switch to `PreeditMode=Do not show` (renders pinyin + crisp caret inside Fcitx5's own popup) while strictly respecting any explicit user `PreeditMode` choice.
+
 ## [0.36.0] - 2027-01-02
 
 ### Added

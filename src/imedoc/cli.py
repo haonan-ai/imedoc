@@ -46,6 +46,7 @@ from .themes import THEMES, plan_theme_actions
 from .tuner import (
     ALL_SCHEMA_CHOICES,
     CLOUD_PINYIN_CHOICES,
+    CURSOR_NAV_CHOICES,
     HOTKEY_MAP,
     PREEDIT_MODE_CHOICES,
     SHIFT_BEHAVIOR_CHOICES,
@@ -138,6 +139,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_fix.add_argument("--no-env", action="store_true", help="Skip environment.d / env variable fixes.")
     p_fix.add_argument("--no-autostart", action="store_true", help="Skip Fcitx5 autostart fix.")
     p_fix.add_argument("--no-behavior", action="store_true", help="Keep Fcitx5 per-window English default instead of ActiveByDefault+ShareInputState.")
+    p_fix.add_argument("--no-rime", action="store_true", help="Skip Rime schema cursor-navigation compatibility patches.")
     p_fix.add_argument("--no-apps", action="store_true", help="Skip desktop app .desktop override fixes.")
 
     # restore
@@ -249,6 +251,12 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=CLOUD_PINYIN_CHOICES,
         default=None,
         help="Configure Fcitx5 Cloud Pinyin (off for privacy | baidu fast in China | google).",
+    )
+    p_tune.add_argument(
+        "--cursor-nav",
+        choices=CURSOR_NAV_CHOICES,
+        default=None,
+        help="Set Rime Left/Right preedit cursor movement (char moves 1 letter at a time | syllable jumps whole syllables).",
     )
     p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
 
@@ -519,6 +527,7 @@ def cmd_fix(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         include_autostart=not args.no_autostart,
         include_behavior=not args.no_behavior,
         include_apps=not args.no_apps,
+        include_rime=not args.no_rime,
     )
     target_fw = args.framework or snap.active_framework
     gnome_changed, gnome_cmd = apply_gnome_input_sources(snap, target_fw, dry_run=True)
@@ -986,6 +995,7 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             args.preedit_mode,
             args.smart_punctuation,
             args.cloud_pinyin,
+            args.cursor_nav,
         )
     ) and not getattr(args, "slim_rime_ice", False):
         hint = (
@@ -1012,6 +1022,7 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             preedit_mode=args.preedit_mode,
             smart_punctuation=args.smart_punctuation,
             cloud_pinyin=args.cloud_pinyin,
+            cursor_nav=args.cursor_nav,
         )
         ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
     except ValueError as exc:

@@ -172,10 +172,11 @@ def read_current_settings(snapshot: SystemSnapshot) -> dict[str, Any]:
     else:
         cloud_pinyin = "off"
 
-    # 4. Rime default.custom.yaml / wanxiang.custom.yaml -> schema, page_size, shift_behavior
+    # 4. Rime default.custom.yaml / wanxiang.custom.yaml -> schema, page_size, shift_behavior, cursor_nav
     schema = ""
     page_size: int | None = None
     shift_behavior = ""
+    cursor_nav = ""
     fuzzy_set: set[str] = set()
 
     rime_schema_rev = {
@@ -229,13 +230,20 @@ def read_current_settings(snapshot: SystemSnapshot) -> dict[str, Any]:
         else:
             schema = rime_schema_rev.get(active_rime_schema, "")
 
-        # Check Rime fuzzy rules in active schema custom.yaml
+        # Check Rime fuzzy rules & cursor_nav in active schema custom.yaml
         sc_file = rdir / f"{active_rime_schema}.custom.yaml"
         if sc_file.is_file():
             sc_txt = sc_file.read_text(encoding="utf-8", errors="replace")
             for pair, rules in FUZZY_PINYIN_RULES.items():
                 if rules and rules[0] in sc_txt:
                     fuzzy_set.add(pair)
+            m_nav = re.search(r"navigator/bindings/Left:\s*(\S+)", sc_txt)
+            if m_nav:
+                val = m_nav.group(1).strip()
+                if "char" in val:
+                    cursor_nav = "char"
+                elif "syllable" in val:
+                    cursor_nav = "syllable"
 
     if page_size is None and pinyin_conf.get("PageSize", "").isdigit():
         page_size = int(pinyin_conf["PageSize"])
@@ -268,6 +276,7 @@ def read_current_settings(snapshot: SystemSnapshot) -> dict[str, Any]:
         "preedit_mode": preedit_mode,
         "smart_punctuation": smart_punctuation,
         "cloud_pinyin": cloud_pinyin,
+        "cursor_nav": cursor_nav,
         "fuzzy": sorted(fuzzy_set),
     }
 

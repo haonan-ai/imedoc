@@ -1390,6 +1390,72 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                     )
                 )
 
+    # IME036: librime < 1.16.0 breaks rime-ice Left/Right char cursor movement (no_loop unsupported + default:/navigator ignored)
+    if fw in {"fcitx5", "ibus"}:
+        from .setup_flow import rime_user_dir
+        from .tuner import rime_needs_char_cursor_fix
+
+        rdir = rime_user_dir(fw, snapshot.home_dir)
+        needs_nav, nav_schema, rime_ver = rime_needs_char_cursor_fix(rdir)
+        if needs_nav:
+            ver_label = f"librime {rime_ver}" if rime_ver else "librime < 1.16"
+            findings.append(
+                Finding(
+                    code="IME036",
+                    severity="WARN",
+                    title_en=f"Rime Left/Right keys jump whole syllables instead of characters on {ver_label} ({nav_schema})",
+                    title_zh=f"打拼音时按左右方向键无法逐字移动光标修改中间字母（{ver_label} · {nav_schema}）",
+                    detail_en=(
+                        f"Upstream rime-ice binds Left/Right to `left_by_char_no_loop`/`right_by_char_no_loop` in `default.yaml`, "
+                        f"which requires `librime >= 1.16.0`. On {ver_label}, schemas ignore `default:/navigator` and jump whole syllables, "
+                        f"making it impossible to move 1 letter at a time inside a typo like `weishenm`."
+                    ),
+                    detail_zh=(
+                        f"上游雾凇拼音在 `default.yaml` 中使用了 `librime >= 1.16.0` 才支持的 `left_by_char_no_loop`，"
+                        f"而本机 {ver_label} 既不支持 `no_loop` 也不会把 `default:/navigator` 自动继承到方案中，导致打 `weishenm` 时按左右键只能整音节乱跳、删不掉中间字母。"
+                    ),
+                    suggestion_en=f"Run `imedoc fix` to write `navigator/bindings/Left: left_by_char` into `{nav_schema}.custom.yaml` and redeploy Rime (reversible, never dirties upstream Git).",
+                    suggestion_zh=f"运行 `imedoc fix`（或点界面「立即修复」）即可在用户态 `{nav_schema}.custom.yaml` 中启用逐字光标移动并自动重新部署 Rime（零 Git 冲突，可随时撤销）。",
+                    auto_fixable=True,
+                    fix_category="rime",
+                )
+            )
+
+    # IME037: Fcitx5-Rime default inline client preedit hides the edit cursor caret in Chrome/Electron/IDE/terminals
+    if fw == "fcitx5":
+        from .setup_flow import rime_user_dir
+
+        rdir = rime_user_dir("fcitx5", snapshot.home_dir)
+        has_rime_active = rdir.is_dir() and (rdir / "default.yaml").is_file()
+        rime_conf = snapshot.home_dir / ".config/fcitx5/conf/rime.conf"
+        has_explicit_preedit = False
+        if rime_conf.is_file():
+            try:
+                has_explicit_preedit = "PreeditMode=" in rime_conf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+        if has_rime_active and not has_explicit_preedit:
+            findings.append(
+                Finding(
+                    code="IME037",
+                    severity="INFO",
+                    title_en="Fcitx5-Rime uses inline client preedit by default (hides pinyin cursor caret in Electron/Chrome/IDEs)",
+                    title_zh="Fcitx5-Rime 默认将拼音内嵌在应用里，易导致编辑光标不可见或输入框闪烁",
+                    detail_en=(
+                        "`~/.config/fcitx5/conf/rime.conf` has no explicit `PreeditMode`. By default Fcitx5-Rime embeds pinyin inside the target app, "
+                        "where Chrome, Electron, VS Code, and terminals often do not draw the cursor caret while pressing Left/Right."
+                    ),
+                    detail_zh=(
+                        "当前未配置 `~/.config/fcitx5/conf/rime.conf`，Fcitx5-Rime 默认把拼音嵌在应用输入框内；"
+                        "在浏览器、VS Code、终端等应用里往往看不到拼音编辑光标 `|`，按左右键修改字母很不直观。切为候选框顶部显示（`PreeditMode=Do not show`）可像搜狗/微信输入法一样清晰看到光标位置。"
+                    ),
+                    suggestion_en="Run `imedoc fix` (or set Inline Preedit to Off in `imedoc ui`) to show pinyin & a crisp cursor inside the Fcitx5 candidate popup.",
+                    suggestion_zh="运行 `imedoc fix`（或点界面「立即修复」）即可将拼音与编辑光标清晰显示在候选框上方（随时可在「外观与习惯」切回或撤销）。",
+                    auto_fixable=True,
+                    fix_category="behavior",
+                )
+            )
+
     if not findings:
         findings.append(
             Finding(

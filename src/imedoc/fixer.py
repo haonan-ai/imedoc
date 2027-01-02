@@ -273,6 +273,7 @@ def plan_fixes(
     include_profile: bool = True,
     include_behavior: bool = True,
     include_daemon: bool = True,
+    include_rime: bool = True,
     fcitx5_im_name: str | None = None,
 ) -> list[FileFixAction]:
     """Compute a deterministic, idempotent list of user-local FileFixActions."""
@@ -448,6 +449,54 @@ def plan_fixes(
                 )
             )
 
+    # 2.9 Configure Fcitx5-Rime popup preedit (IME037) when user hasn't set an explicit PreeditMode yet
+    if include_behavior and fw == "fcitx5":
+        from .setup_flow import rime_user_dir
+        from .tuner import patch_fcitx5_rime_conf
+
+        rdir_check = rime_user_dir("fcitx5", home)
+        has_rime = rdir_check.is_dir() and (rdir_check / "default.yaml").is_file()
+        rime_conf = home / ".config/fcitx5/conf/rime.conf"
+        orig_rc = rime_conf.read_text(encoding="utf-8", errors="replace") if rime_conf.is_file() else None
+        if has_rime and (orig_rc is None or "PreeditMode=" not in orig_rc):
+            desired_rc = patch_fcitx5_rime_conf(orig_rc, preedit_mode="none")
+            if orig_rc != desired_rc:
+                actions.append(
+                    FileFixAction(
+                        action_id="behavior:rime-preedit-popup",
+                        category="behavior",
+                        target_path=rime_conf,
+                        description_en="Show Rime pinyin & cursor caret cleanly inside Fcitx5 popup (`PreeditMode=Do not show`)",
+                        description_zh="在候选框上方清晰显示拼音与编辑光标（`PreeditMode=Do not show`，防浏览器/IDE 光标不可见与闪烁）",
+                        original_content=orig_rc,
+                        new_content=desired_rc,
+                    )
+                )
+
+    # 2.10 Fix Rime Left/Right char cursor movement on librime < 1.16.0 (IME036)
+    if include_rime and fw in {"fcitx5", "ibus"}:
+        from .setup_flow import rime_user_dir
+        from .tuner import patch_rime_navigator_custom, rime_needs_char_cursor_fix
+
+        rdir = rime_user_dir(fw, home)
+        needs_nav, nav_schema, _ = rime_needs_char_cursor_fix(rdir)
+        if needs_nav and nav_schema:
+            sc_file = rdir / f"{nav_schema}.custom.yaml"
+            orig_sc = sc_file.read_text(encoding="utf-8", errors="replace") if sc_file.is_file() else None
+            desired_sc = patch_rime_navigator_custom(orig_sc, mode="char")
+            if orig_sc != desired_sc:
+                actions.append(
+                    FileFixAction(
+                        action_id=f"rime:cursor-nav-{nav_schema}",
+                        category="rime",
+                        target_path=sc_file,
+                        description_en=f"Enable character-by-character Left/Right cursor editing in {sc_file.name} (fixes librime < 1.16.0 syllable jump)",
+                        description_zh=f"在 {sc_file.name} 中启用左右方向键逐字移动光标（修复旧版 librime 打拼音改错字时整音节跳转问题）",
+                        original_content=orig_sc,
+                        new_content=desired_sc,
+                    )
+                )
+
     # 3. User-local .desktop overrides for CJK-sensitive desktop apps
     if include_apps:
         user_apps_dir = home / ".local/share/applications"
@@ -533,16 +582,33 @@ def apply_fixes(
     touched_apps = False
     touched_fcitx5 = False
     touched_daemon = False
+    touched_rime_dirs: set[Path] = set()
     for act in actions:
         act.target_path.parent.mkdir(parents=True, exist_ok=True)
         act.target_path.write_text(act.new_content, encoding="utf-8")
         written.append(act.target_path)
         if act.category == "app":
             touched_apps = True
-        if act.category in {"profile", "behavior"}:
+        if act.category in {"profile", "behavior", "rime"}:
             touched_fcitx5 = True
         if act.category == "daemon":
             touched_daemon = True
+        if act.category == "rime" and act.target_path.parent.name == "rime":
+            touched_rime_dirs.add(act.target_path.parent)
+
+    if refresh_desktop_db and touched_rime_dirs and shutil.which("rime_deployer"):
+        for rdir in sorted(touched_rime_dirs):
+            build_dir = rdir / "build"
+            build_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                subprocess.run(
+                    ["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(build_dir)],
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
 
     if refresh_desktop_db and touched_apps:
         user_apps_dir = home / ".local/share/applications"

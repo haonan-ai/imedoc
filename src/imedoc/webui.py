@@ -212,6 +212,7 @@ def create_ui_server(
                     include_profile=False,
                     include_behavior=False,
                     include_daemon=False,
+                    include_rime=False,
                 )
                 pending_by_fname = {a.target_path.name: a for a in pending_actions}
                 rows = []
@@ -446,6 +447,7 @@ def create_ui_server(
                     include_profile=False,
                     include_behavior=False,
                     include_daemon=False,
+                    include_rime=False,
                     only_apps={app_id},
                 )
                 if not actions:
@@ -728,7 +730,7 @@ def create_ui_server(
                 cat = str(body.get("category") or "").strip().lower()
                 if cat == "apps":
                     cat = "app"
-                if cat in {"env", "autostart", "profile", "behavior", "app", "daemon"}:
+                if cat in {"env", "autostart", "profile", "behavior", "app", "daemon", "rime"}:
                     actions = plan_fixes(
                         snap,
                         include_env=(cat == "env"),
@@ -737,6 +739,7 @@ def create_ui_server(
                         include_behavior=(cat == "behavior"),
                         include_apps=(cat == "app"),
                         include_daemon=(cat == "daemon"),
+                        include_rime=(cat == "rime"),
                     )
                     gnome_changed, gnome_cmd = (False, "")
                 elif cat == "gnome-sources":
@@ -803,6 +806,7 @@ def create_ui_server(
                         preedit_mode=body.get("preedit_mode") or None,
                         smart_punctuation=body.get("smart_punctuation"),
                         cloud_pinyin=body.get("cloud_pinyin") or None,
+                        cursor_nav=body.get("cursor_nav") or None,
                     )
                     ibus_gs = plan_ibus_gsettings_tune(snap, hotkey=body.get("hotkey") or None)
                 except ValueError as exc:
