@@ -1,3 +1,3 @@
 """imedoc — Zero-dependency Linux CJK IME diagnostics, smart setup, app fixer, and rollback."""
 
-__version__ = "0.34.1"
+__version__ = "0.35.0"

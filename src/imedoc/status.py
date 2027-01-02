@@ -16,7 +16,12 @@ from .dict_import import list_imported_dicts
 from .models import SystemSnapshot
 from .phrases import list_custom_phrases
 from .setup_flow import rime_user_dir
-from .tuner import detect_rime_dict_family
+from .tuner import (
+    FCITX5_FUZZY_KEY_MAP,
+    FUZZY_PINYIN_RULES,
+    HOTKEY_MAP,
+    detect_rime_dict_family,
+)
 
 
 def _probe_live_engine(framework: str) -> str:
@@ -79,6 +84,194 @@ def _rime_build_status(rime_dir: Path) -> tuple[bool, str]:
     return True, ts
 
 
+def _parse_flat_ini(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    out: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("[") and s.endswith("]"):
+            break
+        if "=" in s:
+            k, v = s.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _parse_ini_section(path: Path, section_name: str) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    out: dict[str, str] = {}
+    in_sec = False
+    header = f"[{section_name}]"
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("[") and s.endswith("]"):
+            in_sec = s == header
+            continue
+        if in_sec and "=" in s:
+            k, v = s.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def read_current_settings(snapshot: SystemSnapshot) -> dict[str, Any]:
+    """Read actual on-disk Fcitx5/Rime user settings so UI controls always reflect reality."""
+    home = snapshot.home_dir
+    fw = snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5"
+    rdir = rime_user_dir(fw, home)
+
+    # 1. classicui.conf -> layout, font_size, hidpi, theme
+    classicui = _parse_flat_ini(home / ".config/fcitx5/conf/classicui.conf")
+    layout = "vertical" if classicui.get("Vertical Candidate List", "").lower() == "true" else "horizontal"
+    font_size = 13
+    font_raw = classicui.get("Font", "").strip().strip('"').strip("'")
+    m_font = re.search(r"(\d+)\s*$", font_raw)
+    if m_font:
+        font_size = max(11, min(18, int(m_font.group(1))))
+    hidpi_raw = classicui.get("PerScreenDPI", "").lower()
+    hidpi = hidpi_raw == "true" if hidpi_raw in {"true", "false"} else False
+    theme = classicui.get("Theme", "")
+
+    # 2. Hotkey
+    rev_hotkey = {v.lower(): k for k, v in HOTKEY_MAP.items()}
+    hotkey = ""
+    for tk in snapshot.fcitx5_trigger_keys:
+        mapped = rev_hotkey.get(tk.strip().lower())
+        if mapped:
+            hotkey = mapped
+            break
+
+    # 3. Preedit mode, punctuation, cloud pinyin, pinyin page_size & fuzzy
+    rime_conf = _parse_flat_ini(home / ".config/fcitx5/conf/rime.conf")
+    pinyin_conf = _parse_flat_ini(home / ".config/fcitx5/conf/pinyin.conf")
+    punc_conf = _parse_flat_ini(home / ".config/fcitx5/conf/punctuation.conf")
+    cloud_conf = _parse_flat_ini(home / ".config/fcitx5/conf/cloudpinyin.conf")
+
+    preedit_rev = {
+        "do not show": "none",
+        "composing text": "composing",
+        "composing pinyin": "composing",
+        "commit preview": "preview",
+    }
+    preedit_raw = (rime_conf.get("PreeditMode") or pinyin_conf.get("PreeditMode") or "").strip().lower()
+    preedit_mode = preedit_rev.get(preedit_raw, "")
+
+    smart_punctuation = punc_conf.get("HalfWidthPuncAfterLetterOrNumber", "").lower() == "true"
+
+    cloud_enabled = pinyin_conf.get("CloudPinyinEnabled", "").lower()
+    if cloud_enabled == "true":
+        backend = cloud_conf.get("Backend", "").strip().lower()
+        cloud_pinyin = "google" if "google" in backend else "baidu"
+    elif cloud_enabled == "false":
+        cloud_pinyin = "off"
+    else:
+        cloud_pinyin = "off"
+
+    # 4. Rime default.custom.yaml / wanxiang.custom.yaml -> schema, page_size, shift_behavior
+    schema = ""
+    page_size: int | None = None
+    shift_behavior = ""
+    fuzzy_set: set[str] = set()
+
+    rime_schema_rev = {
+        "rime_ice": "full",
+        "rime_frost": "full",
+        "double_pinyin_flypy": "flypy",
+        "double_pinyin": "zrm",
+        "double_pinyin_mspy": "mspy",
+        "double_pinyin_sogou": "sogou",
+        "double_pinyin_abc": "abc",
+        "double_pinyin_jiajia": "jiajia",
+        "double_pinyin_ziguang": "ziguang",
+    }
+    wx_algebra_rev = {
+        "全拼": "full",
+        "小鹤双拼": "flypy",
+        "自然码": "zrm",
+        "微软双拼": "mspy",
+        "搜狗双拼": "sogou",
+        "智能ABC": "abc",
+        "拼音加加": "jiajia",
+        "紫光双拼": "ziguang",
+        "国标双拼": "gbpy",
+        "万象双拼": "wxsp",
+    }
+
+    if rdir.is_dir():
+        family = detect_rime_dict_family(rdir)
+        active_rime_schema = _read_active_rime_schema(rdir, family)
+        dc = rdir / "default.custom.yaml"
+        if dc.is_file():
+            dc_txt = dc.read_text(encoding="utf-8", errors="replace")
+            m_ps = re.search(r"menu/page_size:\s*(\d+)", dc_txt)
+            if m_ps:
+                page_size = int(m_ps.group(1))
+            m_sh = re.search(r"ascii_composer/switch_key/Shift_L:\s*([A-Za-z0-9_]+)", dc_txt)
+            if m_sh:
+                shift_behavior = m_sh.group(1)
+
+        if active_rime_schema == "wanxiang":
+            wxc = rdir / "wanxiang.custom.yaml"
+            if wxc.is_file():
+                wx_txt = wxc.read_text(encoding="utf-8", errors="replace")
+                m_ps2 = re.search(r"menu/page_size:\s*(\d+)", wx_txt)
+                if m_ps2 and page_size is None:
+                    page_size = int(m_ps2.group(1))
+                for label, code in wx_algebra_rev.items():
+                    if label in wx_txt:
+                        schema = code
+                        break
+        else:
+            schema = rime_schema_rev.get(active_rime_schema, "")
+
+        # Check Rime fuzzy rules in active schema custom.yaml
+        sc_file = rdir / f"{active_rime_schema}.custom.yaml"
+        if sc_file.is_file():
+            sc_txt = sc_file.read_text(encoding="utf-8", errors="replace")
+            for pair, rules in FUZZY_PINYIN_RULES.items():
+                if rules and rules[0] in sc_txt:
+                    fuzzy_set.add(pair)
+
+    if page_size is None and pinyin_conf.get("PageSize", "").isdigit():
+        page_size = int(pinyin_conf["PageSize"])
+    if not schema and pinyin_conf.get("ShuangpinProfile"):
+        sp_rev = {
+            "xiaohe": "flypy",
+            "ziranma": "zrm",
+            "ms": "mspy",
+            "sogou": "sogou",
+            "abc": "abc",
+            "jiajia": "jiajia",
+            "ziguang": "ziguang",
+        }
+        schema = sp_rev.get(pinyin_conf["ShuangpinProfile"].strip().lower(), "")
+
+    pinyin_fuzzy = _parse_ini_section(home / ".config/fcitx5/conf/pinyin.conf", "Fuzzy")
+    for pair, ini_key in FCITX5_FUZZY_KEY_MAP.items():
+        if pinyin_fuzzy.get(ini_key, "").lower() == "true":
+            fuzzy_set.add(pair)
+
+    return {
+        "layout": layout,
+        "font_size": font_size,
+        "hidpi": hidpi,
+        "theme": theme,
+        "hotkey": hotkey,
+        "page_size": page_size,
+        "schema": schema,
+        "shift_behavior": shift_behavior,
+        "preedit_mode": preedit_mode,
+        "smart_punctuation": smart_punctuation,
+        "cloud_pinyin": cloud_pinyin,
+        "fuzzy": sorted(fuzzy_set),
+    }
+
+
 def collect_status(snapshot: SystemSnapshot, *, probe_live: bool = True) -> dict[str, Any]:
     """Collect a structured, read-only runtime status snapshot for `imedoc status`."""
     fw = snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5"
@@ -120,6 +313,7 @@ def collect_status(snapshot: SystemSnapshot, *, probe_live: bool = True) -> dict
         },
         "desktop_entry_installed": is_desktop_entry_installed(home_dir=snapshot.home_dir),
         "backup_snapshots": len(backups),
+        "settings": read_current_settings(snapshot),
     }
 
 

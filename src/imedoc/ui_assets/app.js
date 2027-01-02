@@ -1,4 +1,4 @@
-/* imedoc UI v2 application controller (Zero external dependencies, Strict CSP) */
+/* imedoc UI v2.1 application controller (Zero external dependencies, Strict CSP) */
 
 const state = {
   view: "overview",
@@ -7,7 +7,7 @@ const state = {
   apps: [],
   appsFilter: "all",
   themes: [],
-  selectedThemeId: "wechat-light",
+  hoverThemeId: "",
   activeThemeName: "",
   previewLayout: "horizontal",
   previewFontSize: 13,
@@ -51,6 +51,7 @@ const I18N = {
     nav_sandbox: "打字测试",
     nav_advanced: "进阶排障",
     local_only: "纯本地 · 零联网",
+    btn_rescan: "重新体检",
     st_sys: "桌面系统",
     st_fw: "输入法框架",
     st_dict: "词库与皮肤",
@@ -59,10 +60,142 @@ const I18N = {
     manual_desc: "涉及系统扩展或可选优化，按需查看即可",
     healthy_title: "输入法状态非常健康",
     healthy_sub: "未发现阻塞中文打字的冲突或缺失配置，可以直接试打字或换一套喜欢的皮肤。",
+    btn_open_sandbox: "打开打字测试",
+    btn_pick_theme: "挑选候选框皮肤",
     sec_theme_stage: "候选框皮肤与实时预览",
     sec_theme_desc: "点选下方任意皮肤卡片即可立即生效，不满意可随时点右下角「撤销」还原",
+    layout_h: "横排候选框",
+    layout_v: "竖排候选框",
+    font_size_lbl: "字号",
+    btn_apply_layout_font: "应用排布与字号",
     sec_habits: "日常打字习惯",
-    sec_habits_desc: "每项修改都会自动保存并提示撤销入口，无需额外点击提交",
+    sec_habits_desc: "每项修改都会自动保存并同步本机当前状态，随时可点右下角撤销",
+    hab_schema_t: "拼音 / 双拼方案",
+    hab_schema_d: "自动适配雾凇、万象或 Fcitx5 内置拼音",
+    opt_choose: "选择切换...",
+    opt_mode: "选择模式...",
+    opt_full: "全拼",
+    opt_flypy: "小鹤双拼",
+    opt_zrm: "自然码双拼",
+    opt_mspy: "微软双拼",
+    opt_sogou: "搜狗双拼",
+    opt_abc: "智能 ABC 双拼",
+    opt_jiajia: "拼音加加",
+    opt_ziguang: "紫光双拼",
+    opt_gbpy: "国标双拼",
+    opt_wxsp: "万象双拼",
+    opt_wb86: "白霜五笔86",
+    opt_moqi: "白霜墨奇音形",
+    hab_hotkey_t: "中英切换快捷键",
+    hab_hotkey_d: "避免 Ctrl+Space 与 VS Code / IDE 代码补全冲突",
+    hab_page_t: "每页候选词数量",
+    hab_page_d: "推荐 5 到 7 个，兼顾扫视速度与重码率",
+    hab_shift_t: "左 Shift 切换中英文习惯",
+    hab_shift_d: "Windows 搜狗用户推荐「字母上屏并切英文」",
+    opt_sh_commit: "字母上屏并切英文（搜狗习惯）",
+    opt_sh_inline: "临时行内英文输入",
+    opt_sh_clear: "清空拼音并切英文",
+    opt_sh_noop: "禁用左 Shift 防误触",
+    hab_preedit_t: "内嵌预编辑模式（防光标闪烁）",
+    hab_preedit_d: "关闭内嵌预编辑可缓解 VS Code、Cursor、终端和浏览器内打字的光标跳动",
+    opt_pre_none: "关闭内嵌预编辑（推荐）",
+    opt_pre_comp: "显示拼音编码",
+    opt_pre_prev: "显示预选上屏词",
+    hab_punc_t: "数字后自动使用半角标点",
+    hab_punc_d: "输入 3.14 或 10:30 时自动输出英文点号与冒号，不再变成 3。14",
+    hab_hidpi_t: "高分屏按显示器独立缩放",
+    hab_hidpi_d: "外接 4K 与 1080P 双屏混用时防止候选框忽大忽小",
+    hab_cloud_t: "云拼音（仅 Fcitx5 内置拼音）",
+    hab_cloud_d: "默认建议关闭，保持 100% 本地离线隐私",
+    cloud_off: "关闭（离线）",
+    cloud_baidu: "百度",
+    hab_fuzzy_t: "模糊音",
+    hab_fuzzy_d: "点击下方音组开关后，点右侧保存即可启用",
+    btn_save_fuzzy: "保存模糊音",
+    btn_dict_update: "更新上游词库",
+    btn_dict_sync: "同步个人词频",
+    btn_dict_export: "导出个人词库",
+    sec_dict_imp: "导入第三方词库",
+    sec_dict_imp_d: "全程 100% 本地离线解析，支持搜狗、百度、QQ 细胞词库与纯文本词表",
+    btn_clear_file: "清除已选文件",
+    dict_drop_t: "把 .scel / .bdict / .qpyd / .txt 拖到这里，或点击选择文件",
+    dict_drop_d: "支持 Windows 导出的搜狗、百度、QQ 拼音二进制细胞词库",
+    opt_mode_rime: "导入为 Rime 词库（推荐 · 支持双拼）",
+    opt_mode_py: "导入为 Fcitx5 内置拼音词库（免 Rime）",
+    opt_mode_ph: "导入为 Rime 固顶短语",
+    btn_dict_apply: "一键导入",
+    dict_paste_sum: "或直接粘贴文本词条",
+    btn_dict_preview: "预览解析结果",
+    sec_dict_list: "已导入的个人词库",
+    sec_phrases: "快捷短语",
+    sec_phrases_d: "输入简码直接上屏常用邮箱、地址或口令（例如输入 yx 展开邮箱）",
+    btn_ph_add: "添加短语",
+    flt_all: "全部",
+    flt_need: "待修复",
+    btn_apps_fix_all: "全部一键修复",
+    btn_refresh: "刷新",
+    sec_setup: "一键图形化安装中文输入法",
+    sec_setup_d: "选好喜欢的组合直接点击安装，全程自动处理国内镜像容错与预编译，只需输入 1 次系统密码",
+    pre_ice_t: "雾凇拼音",
+    pre_ice_b: "推荐新手",
+    pre_ice_d: "Fcitx5 + Rime + 雾凇全拼，词库均衡、开源口碑最佳、开机即用。",
+    pre_wx_t: "万象双拼",
+    pre_wx_b: "长句增强",
+    pre_wx_d: "Fcitx5 + Rime + 万象拼音（小鹤双拼），支持语法模型大幅提升整句准确率。",
+    pre_py_t: "轻量内置拼音",
+    pre_py_b: "最简轻量",
+    pre_py_d: "纯 Fcitx5 内置中文拼音，无需 Rime 编译，适合老电脑或极简需求。",
+    chk_postfix: "安装完成后自动修复 42 款桌面应用兼容（含严格 Snap）",
+    btn_run_setup: "一键开始安装",
+    btn_cancel: "取消",
+    setup_adv_sum: "自定义高级组合、国内镜像测速与终端命令",
+    adv_fw: "输入法框架",
+    adv_eng: "输入引擎",
+    adv_eng_py: "内置拼音 (Pinyin)",
+    adv_dict: "Rime 词库家族",
+    adv_d_ice: "雾凇拼音 (rime-ice)",
+    adv_d_wx: "万象拼音 (wanxiang)",
+    adv_d_fr: "白霜拼音 (rime-frost)",
+    adv_schema: "默认方案",
+    btn_probe_mirror: "测速国内镜像",
+    chk_gram: "附带万象长句语法模型",
+    btn_copy: "复制",
+    sec_bundle: "跨机配置迁移（换电脑 / 重装系统）",
+    sec_bundle_d: "打包个人设置、Rime 个人打字词频、皮肤、自定义词库与应用适配，全程 SHA-256 校验",
+    bun_exp_t: "导出本机配置包",
+    bun_exp_d: "生成单个轻量压缩包，不夹带大体积上游词库",
+    bun_sync_rime: "导出前无锁同步 Rime 个人打字词频",
+    btn_bun_exp: "下载配置包 (.tar.gz)",
+    bun_imp_t: "导入并恢复配置包",
+    bun_imp_d: "自动校验防篡改并在写入前为本机创建快照",
+    bun_drop_t: "拖入 .tar.gz 配置包或点击选择",
+    btn_bun_insp: "校验内容",
+    btn_bun_imp: "一键导入恢复",
+    sec_backups: "历史快照回滚",
+    sec_backups_d: "每次修改都会自动留存逐字节备份，任何时候都能一键回到修改前",
+    sb_title: "即时中文打字测试",
+    sb_desc: "点击下方输入框按切换键敲一段中文，立刻确认候选框是否紧跟光标、上屏是否顺滑",
+    sb_wait: "等待输入",
+    btn_clear: "清空",
+    sb_k1: "中文组合事件",
+    sb_k2: "当前预编辑串",
+    sb_k3: "已输入中文字数",
+    sb_k4: "最近按键",
+    sb_glyph_t: "简体字形 & 彩色 Emoji 肉眼核验",
+    sb_glyph_d: "确认「直 / 骨 / 复 / 关 / 门」显示为标准简体中文而非日文字形，且 Emoji 为彩色而非黑白线框",
+    adv_live_t: "实时进程与 D-Bus 门户取证",
+    adv_live_d: "直查输入法门户持有者、会话环境漂移以及正在运行的 GUI 应用环境（仅白名单 IME 变量，零隐私泄露）",
+    btn_live_scan: "立即扫描",
+    btn_export_html: "导出 HTML 体检报告",
+    adv_diff_t: "预览用户态修复 Diff",
+    adv_diff_d: "开发者模式：在写入任何文件前逐行检查即将生成的配置变更",
+    btn_fix_preview: "生成 Diff 预览",
+    ph_dict_name: "词库名称（可选，如 work_terms）",
+    ph_dict_text: "示例：\n'shu'ru'fa 输入法\n雾凇拼音\twu song pin yin\t100",
+    ph_code: "简码（如 yx）",
+    ph_text: "展开内容（如 name@example.com）",
+    ph_mirror: "auto 自动优选镜像，或留空直连",
+    ph_sb: "点这里开始敲中文，例如：今天在 Linux 桌面打中文非常顺滑...",
   },
   en: {
     nav_core: "Core",
@@ -75,6 +208,7 @@ const I18N = {
     nav_sandbox: "Typing Test",
     nav_advanced: "Advanced Forensics",
     local_only: "Local only · Offline",
+    btn_rescan: "Rescan",
     st_sys: "Desktop",
     st_fw: "IME Stack",
     st_dict: "Dict & Theme",
@@ -83,19 +217,157 @@ const I18N = {
     manual_desc: "System extensions or optional improvements",
     healthy_title: "Your IME setup is healthy",
     healthy_sub: "No blocking conflicts found. Try typing in the sandbox or pick a theme.",
+    btn_open_sandbox: "Open Typing Test",
+    btn_pick_theme: "Browse Themes",
     sec_theme_stage: "Fcitx5 Themes & Live Preview",
     sec_theme_desc: "Click any theme card below to apply immediately, with one-click Undo",
+    layout_h: "Horizontal",
+    layout_v: "Vertical",
+    font_size_lbl: "Font",
+    btn_apply_layout_font: "Apply Layout & Size",
     sec_habits: "Daily Typing Habits",
-    sec_habits_desc: "Changes apply immediately with instant Undo — no extra submit button needed",
+    sec_habits_desc: "Controls stay synced with your real config and save immediately with Undo",
+    hab_schema_t: "Pinyin / Shuangpin Schema",
+    hab_schema_d: "Works across Rime-Ice, Wanxiang, and Fcitx5 built-in Pinyin",
+    opt_choose: "Choose...",
+    opt_mode: "Choose mode...",
+    opt_full: "Full Pinyin",
+    opt_flypy: "Xiaohe (Flypy)",
+    opt_zrm: "Ziranma",
+    opt_mspy: "Microsoft Shuangpin",
+    opt_sogou: "Sogou Shuangpin",
+    opt_abc: "Smart ABC",
+    opt_jiajia: "Pinyin Jiajia",
+    opt_ziguang: "Ziguang",
+    opt_gbpy: "Guobiao",
+    opt_wxsp: "Wanxiang Shuangpin",
+    opt_wb86: "Wubi 86 (Frost)",
+    opt_moqi: "Moqi (Frost)",
+    hab_hotkey_t: "Input Switch Hotkey",
+    hab_hotkey_d: "Avoid Ctrl+Space colliding with VS Code / IDE autocomplete",
+    hab_page_t: "Candidates per Page",
+    hab_page_d: "5–7 candidates recommended for quick scanning",
+    hab_shift_t: "Left Shift Toggle Behavior (Rime)",
+    hab_shift_d: "Commit raw letters and switch to English matches Windows Sogou",
+    opt_sh_commit: "Commit code & switch (Sogou style)",
+    opt_sh_inline: "Inline ASCII mode",
+    opt_sh_clear: "Clear code & switch",
+    opt_sh_noop: "Disable Left Shift",
+    hab_preedit_t: "Inline Preedit Mode (Anti-Flicker)",
+    hab_preedit_d: "Disabling inline preedit stops cursor jitter in Electron, IDEs, and terminals",
+    opt_pre_none: "Do not show inline preedit (Recommended)",
+    opt_pre_comp: "Show composing pinyin",
+    opt_pre_prev: "Show commit preview",
+    hab_punc_t: "Smart Half-Width Punctuation",
+    hab_punc_d: "Output 3.14 and 10:30 automatically instead of full-width Chinese marks",
+    hab_hidpi_t: "Per-Monitor HiDPI Scaling",
+    hab_hidpi_d: "Prevents oversized or tiny candidate popups on mixed 4K + 1080p monitors",
+    hab_cloud_t: "Cloud Pinyin (Fcitx5 Pinyin only)",
+    hab_cloud_d: "Keep off by default for 100% offline privacy",
+    cloud_off: "Off (Offline)",
+    cloud_baidu: "Baidu",
+    hab_fuzzy_t: "Fuzzy Pinyin",
+    hab_fuzzy_d: "Toggle pairs below, then click Save",
+    btn_save_fuzzy: "Save Fuzzy Rules",
+    btn_dict_update: "Update Upstream Dict",
+    btn_dict_sync: "Sync User Freq",
+    btn_dict_export: "Export My Dict",
+    sec_dict_imp: "Import Third-Party Dictionary",
+    sec_dict_imp_d: "100% local binary parsing for Sogou .scel, Baidu .bdict, QQ .qpyd, and text lists",
+    btn_clear_file: "Clear file",
+    dict_drop_t: "Drop .scel / .bdict / .qpyd / .txt here, or click to browse",
+    dict_drop_d: "Supports Windows Sogou, Baidu, and QQ Pinyin binary dictionaries",
+    opt_mode_rime: "Import to Rime Dictionary (Recommended)",
+    opt_mode_py: "Import to Fcitx5 Built-in Pinyin (.dict)",
+    opt_mode_ph: "Import to Rime Custom Phrases",
+    btn_dict_apply: "Import Now",
+    dict_paste_sum: "Or paste plain-text word entries",
+    btn_dict_preview: "Preview Parsed Entries",
+    sec_dict_list: "Imported Custom Dictionaries",
+    sec_phrases: "Quick Phrases",
+    sec_phrases_d: "Type a short code to expand emails, addresses, or snippets",
+    btn_ph_add: "Add Phrase",
+    flt_all: "All",
+    flt_need: "Needs Fix",
+    btn_apps_fix_all: "Fix All Apps",
+    btn_refresh: "Refresh",
+    sec_setup: "One-Click Graphical IME Setup",
+    sec_setup_d: "Pick a stack and install with automatic mirror fallback and a single password prompt",
+    pre_ice_t: "Rime-Ice",
+    pre_ice_b: "Recommended",
+    pre_ice_d: "Fcitx5 + Rime + Rime-Ice Full Pinyin. Balanced vocabulary and rock-solid defaults.",
+    pre_wx_t: "Wanxiang Shuangpin",
+    pre_wx_b: "Grammar AI",
+    pre_wx_d: "Fcitx5 + Rime + Wanxiang (Flypy) with optional long-sentence grammar model.",
+    pre_py_t: "Fcitx5 Built-in Pinyin",
+    pre_py_b: "Lightweight",
+    pre_py_d: "Pure Fcitx5 Pinyin without Rime deployment overhead.",
+    chk_postfix: "Auto-patch 42 desktop apps (including strict Snaps) after setup",
+    btn_run_setup: "Start Graphical Setup",
+    btn_cancel: "Cancel",
+    setup_adv_sum: "Custom stack, mirror speed probe & CLI command",
+    adv_fw: "Framework",
+    adv_eng: "Engine",
+    adv_eng_py: "Built-in Pinyin",
+    adv_dict: "Rime Dictionary Family",
+    adv_d_ice: "Rime-Ice",
+    adv_d_wx: "Wanxiang",
+    adv_d_fr: "Rime-Frost",
+    adv_schema: "Default Schema",
+    btn_probe_mirror: "Probe Mirrors",
+    chk_gram: "Include Wanxiang grammar model",
+    btn_copy: "Copy",
+    sec_bundle: "Cross-Machine Migration",
+    sec_bundle_d: "Export personal configs, Rime user frequencies, themes, dicts & app fixes with SHA-256 verification",
+    bun_exp_t: "Export Config Bundle",
+    bun_exp_d: "Compact .tar.gz archive excluding large upstream repos",
+    bun_sync_rime: "Lock-safe sync Rime learned word frequencies first",
+    btn_bun_exp: "Download Bundle (.tar.gz)",
+    bun_imp_t: "Import & Restore Bundle",
+    bun_imp_d: "Verifies SHA-256 integrity and snapshots existing configs before writing",
+    bun_drop_t: "Drop .tar.gz bundle or click to browse",
+    btn_bun_insp: "Verify Archive",
+    btn_bun_imp: "Restore Bundle",
+    sec_backups: "Rollback Snapshots",
+    sec_backups_d: "Byte-exact backups created automatically before every change",
+    sb_title: "Live CJK Typing Test",
+    sb_desc: "Click below, toggle your IME, and verify smooth composition and cursor tracking",
+    sb_wait: "Waiting",
+    btn_clear: "Clear",
+    sb_k1: "Compositions",
+    sb_k2: "Live Preedit",
+    sb_k3: "CJK Characters",
+    sb_k4: "Last Key",
+    sb_glyph_t: "Simplified Chinese Glyph & Color Emoji Check",
+    sb_glyph_d: "Verify zh-CN glyphs (not Japanese variants) and full-color emoji rendering",
+    adv_live_t: "Live Process & D-Bus Portal Forensics",
+    adv_live_d: "Inspect session D-Bus owners, systemd env drift, and running GUI app IME variables",
+    btn_live_scan: "Scan Now",
+    btn_export_html: "Export Offline HTML Report",
+    adv_diff_t: "Preview User-Space Fix Diff",
+    adv_diff_d: "Developer mode: inspect exact pending config changes before writing",
+    btn_fix_preview: "Generate Diff Preview",
+    ph_dict_name: "Dictionary name (optional, e.g. work_terms)",
+    ph_dict_text: "Example:\n'shu'ru'fa 输入法\n雾凇拼音\twu song pin yin\t100",
+    ph_code: "Code (e.g. yx)",
+    ph_text: "Expanded text (e.g. name@example.com)",
+    ph_mirror: "auto for fastest mirror, or blank for direct",
+    ph_sb: "Click here and type Chinese to verify live IME composition...",
   },
 };
 
 function applyI18n() {
   const dict = I18N[LANG] || I18N.zh;
+  document.documentElement.lang = LANG;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
     if (key && dict[key]) el.textContent = dict[key];
   });
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-ph");
+    if (key && dict[key]) el.setAttribute("placeholder", dict[key]);
+  });
+  updateDesktopEntryBtn(state.desktopInstalled);
 }
 
 function esc(v) {
@@ -257,7 +529,7 @@ function renderOverview() {
     sbStack.textContent = fw.toUpperCase() + (engine ? " · " + engine : "");
   }
 
-  // Overview sidebar badge (only real pending core fixes + manual warnings/errors)
+  // Overview sidebar badge
   const badgeCount = (fixActionCount > 0 ? coreFixItems.length : 0) + manualAlerts.length;
   const ovBadge = document.getElementById("badge-overview");
   ovBadge.textContent = String(badgeCount);
@@ -274,7 +546,7 @@ function renderOverview() {
     hTitle.textContent = LANG === "zh" ? "还没有检测到可用的中文输入法" : "No active CJK IME detected yet";
     hSub.textContent = LANG === "zh"
       ? `当前系统为 ${snap.os_name || "Linux"}，推荐使用「雾凇拼音」方案，点右侧即可一键图形化安装。`
-      : `Detected ${snap.os_name || "Linux"}. Start the one-click graphical setup to install Fcitx5 + Rime.`;
+      : `Detected ${snap.os_name || "Linux"}. Start one-click graphical setup to install Fcitx5 + Rime.`;
     hBtn.textContent = LANG === "zh" ? "一键安装输入法" : "One-Click Setup";
     hBtn.className = "btn btn-success";
     hBtn.onclick = () => setView("setup");
@@ -289,7 +561,7 @@ function renderOverview() {
       : "An automatic SHA-256 backup is created before any change, with instant Undo.";
     hBtn.textContent = LANG === "zh" ? `一键修复全部 (${n})` : `Fix All (${n})`;
     hBtn.className = "btn btn-primary";
-    hBtn.onclick = runFixAll;
+    hBtn.onclick = () => runFixCategory("");
   } else if (manualAlerts.length > 0) {
     hero.className = "hero-banner state-warn";
     hTitle.textContent = LANG === "zh"
@@ -328,7 +600,7 @@ function renderOverview() {
     ? `${appsInfo.user_overridden} / ${appsInfo.detected} 款已优化`
     : `${appsInfo.user_overridden} / ${appsInfo.detected} patched`;
 
-  // Render auto-fixable / one-click optimization group
+  // Render auto-fixable / optional tune group
   const secAuto = document.getElementById("sec-autofix");
   const listAuto = document.getElementById("list-autofix");
   if (autoItems.length === 0) {
@@ -355,8 +627,10 @@ function renderOverview() {
             LANG === "zh" ? "已改绑切换快捷键为 Super+Space" : "Rebound switch hotkey to Super+Space"
           );
           await refreshAll();
+        } else if (act === "goto_apps") {
+          setView("apps");
         } else {
-          await runFixAll();
+          await runFixCategory(btn.dataset.fixCategory || "");
         }
       });
     });
@@ -375,7 +649,6 @@ function renderOverview() {
     listManual.innerHTML = manualItems.map((f) => renderFindingRow(f, false)).join("");
   }
 
-  // Empty healthy card when 0 total findings
   document.getElementById("overview-healthy").classList.toggle("hidden", findings.length > 0);
 }
 
@@ -400,8 +673,15 @@ function renderFindingRow(f, autoFixable) {
       actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="slim_rime_ice">${LANG === "zh" ? "一键精简词库" : "Slim Dict"}</button>`;
     } else if (f.code === "IME034") {
       actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="hotkey_super">${LANG === "zh" ? "改为 Super+Space" : "Use Super+Space"}</button>`;
+    } else if (f.code === "IME013") {
+      actionBtn = `
+        <div class="flex-row" style="gap:6px;">
+          <button class="btn btn-ghost btn-sm" type="button" data-quick-action="goto_apps">${LANG === "zh" ? "逐个查看" : "Inspect"}</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-quick-action="fix_cat" data-fix-category="app">${LANG === "zh" ? "立即修复" : "Fix"}</button>
+        </div>
+      `;
     } else {
-      actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="fix_all">${LANG === "zh" ? "立即修复" : "Fix"}</button>`;
+      actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="fix_cat" data-fix-category="${esc(f.fix_category || "")}">${LANG === "zh" ? "立即修复" : "Fix"}</button>`;
     }
   }
 
@@ -429,9 +709,11 @@ function renderFindingRow(f, autoFixable) {
   `;
 }
 
-async function runFixAll() {
+async function runFixCategory(category = "") {
   try {
-    const res = await api("/api/fix/apply", "POST", { lang: LANG });
+    const payload = { lang: LANG };
+    if (category) payload.category = category;
+    const res = await api("/api/fix/apply", "POST", payload);
     if (res.written_count > 0 || res.backup_id) {
       showToast(
         LANG === "zh" ? `已完成 ${res.written_count || 1} 项自动修复` : `Applied ${res.written_count || 1} fix(es)`,
@@ -439,7 +721,7 @@ async function runFixAll() {
         res.backup_id || ""
       );
     } else {
-      showToast(LANG === "zh" ? "所有可自动修复项均已就绪" : "Nothing left to auto-fix", "ok");
+      showToast(LANG === "zh" ? "该项已就绪，无需重复修复" : "Already up to date", "ok");
     }
     await refreshAll();
   } catch (e) {
@@ -447,9 +729,61 @@ async function runFixAll() {
   }
 }
 
-/* ---------- 2. Appearance & Instant-Apply Habits ---------- */
+/* ---------- 2. Appearance & Instant-Apply Habits (Synced to Disk!) ---------- */
+function syncAppearanceControls(settings) {
+  if (!settings) return;
+  state.previewLayout = settings.layout === "vertical" ? "vertical" : "horizontal";
+  state.previewFontSize = Number(settings.font_size) || 13;
+
+  document.querySelectorAll("#seg-layout button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.val === state.previewLayout);
+  });
+  const rf = document.getElementById("range-font");
+  rf.value = String(state.previewFontSize);
+  document.getElementById("font-val").textContent = String(state.previewFontSize);
+
+  const setSelectVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const hasOpt = [...el.options].some((o) => o.value === String(val || ""));
+    el.value = hasOpt ? String(val || "") : "";
+  };
+  setSelectVal("hab-schema", settings.schema || "");
+  setSelectVal("hab-shift", settings.shift_behavior || "");
+  setSelectVal("hab-preedit", settings.preedit_mode || "");
+
+  document.querySelectorAll("#seg-hotkey button").forEach((b) => {
+    b.classList.toggle("active", Boolean(settings.hotkey) && b.dataset.val === settings.hotkey);
+  });
+  document.querySelectorAll("#seg-pagesize button").forEach((b) => {
+    b.classList.toggle("active", settings.page_size != null && b.dataset.val === String(settings.page_size));
+  });
+  document.querySelectorAll("#seg-cloud button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.val === (settings.cloud_pinyin || "off"));
+  });
+
+  document.getElementById("hab-smart-punc").checked = Boolean(settings.smart_punctuation);
+  document.getElementById("hab-hidpi").checked = Boolean(settings.hidpi);
+
+  const fuzzySet = new Set(settings.fuzzy || []);
+  document.querySelectorAll("#fuzzy-chips .chip-btn").forEach((c) => {
+    c.classList.toggle("active", fuzzySet.has(c.dataset.fuzzy));
+  });
+
+  renderStagePreview();
+}
+
+function getActiveThemeObj() {
+  if (state.hoverThemeId) {
+    const h = state.themes.find((t) => t.theme_id === state.hoverThemeId);
+    if (h) return h;
+  }
+  const active = state.themes.find((t) => t.fcitx5_theme_name === state.activeThemeName);
+  return active || state.themes[0] || null;
+}
+
 function renderStagePreview() {
-  const th = state.themes.find((t) => t.theme_id === state.selectedThemeId) || state.themes[0];
+  const th = getActiveThemeObj();
   if (!th) return;
   const p = th.palette;
   const popup = document.getElementById("stage-popup");
@@ -475,9 +809,8 @@ function renderThemeGallery() {
   grid.innerHTML = state.themes.map((t) => {
     const p = t.palette;
     const isActive = activeName === t.fcitx5_theme_name;
-    const isSelected = state.selectedThemeId === t.theme_id;
     return `
-      <button type="button" class="theme-card ${isActive || isSelected ? "active" : ""}" data-theme-id="${esc(t.theme_id)}">
+      <button type="button" class="theme-card ${isActive ? "active" : ""}" data-theme-id="${esc(t.theme_id)}">
         <div class="theme-card-top">
           <span class="theme-card-name">${esc(LANG === "zh" ? t.name_zh : t.name_en)}</span>
           ${isActive ? `<span class="badge badge-ok">${LANG === "zh" ? "使用中" : "Active"}</span>` : ""}
@@ -495,21 +828,22 @@ function renderThemeGallery() {
     `;
   }).join("");
 
+  grid.onmouseleave = () => {
+    state.hoverThemeId = "";
+    renderStagePreview();
+  };
+
   grid.querySelectorAll(".theme-card").forEach((card) => {
     card.addEventListener("mouseenter", () => {
-      state.selectedThemeId = card.dataset.themeId;
+      state.hoverThemeId = card.dataset.themeId;
       renderStagePreview();
     });
     card.addEventListener("click", async () => {
       const tid = card.dataset.themeId;
-      state.selectedThemeId = tid;
-      renderStagePreview();
+      state.hoverThemeId = "";
       try {
-        const res = await api("/api/theme/apply", "POST", {
-          theme_id: tid,
-          layout: state.previewLayout,
-          font: `Noto Sans CJK SC ${state.previewFontSize}`,
-        });
+        // Strictly apply theme ONLY — never clobber user's layout or font size!
+        const res = await api("/api/theme/apply", "POST", { theme_id: tid });
         const tObj = state.themes.find((x) => x.theme_id === tid);
         if (tObj) state.activeThemeName = tObj.fcitx5_theme_name;
         renderThemeGallery();
@@ -541,11 +875,11 @@ async function applyTuneInstant(payload, successLabel) {
     await loadStatus();
   } catch (e) {
     showToast((LANG === "zh" ? "保存失败：" : "Save failed: ") + e.message, "err");
+    await loadStatus();
   }
 }
 
 function bindAppearanceControls() {
-  // Layout segmented toggle
   document.querySelectorAll("#seg-layout button").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-layout button").forEach((b) => b.classList.remove("active"));
@@ -555,7 +889,6 @@ function bindAppearanceControls() {
     });
   });
 
-  // Font slider
   const rangeFont = document.getElementById("range-font");
   rangeFont.addEventListener("input", () => {
     state.previewFontSize = Number(rangeFont.value) || 13;
@@ -572,14 +905,15 @@ function bindAppearanceControls() {
     );
   });
 
-  // Schema
   document.getElementById("hab-schema").addEventListener("change", (e) => {
     const val = e.target.value;
     if (!val) return;
-    applyTuneInstant({ schema: val }, LANG === "zh" ? `已切换拼音方案：${e.target.options[e.target.selectedIndex].text}` : `Switched schema to ${val}`);
+    applyTuneInstant(
+      { schema: val },
+      LANG === "zh" ? `已切换拼音方案：${e.target.options[e.target.selectedIndex].text}` : `Switched schema to ${val}`
+    );
   });
 
-  // Hotkey
   document.querySelectorAll("#seg-hotkey button").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-hotkey button").forEach((b) => b.classList.remove("active"));
@@ -588,7 +922,6 @@ function bindAppearanceControls() {
     });
   });
 
-  // Page size
   document.querySelectorAll("#seg-pagesize button").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-pagesize button").forEach((b) => b.classList.remove("active"));
@@ -598,19 +931,16 @@ function bindAppearanceControls() {
     });
   });
 
-  // Left Shift
   document.getElementById("hab-shift").addEventListener("change", (e) => {
     if (!e.target.value) return;
     applyTuneInstant({ shift_behavior: e.target.value }, LANG === "zh" ? "已更新左 Shift 切中英行为" : "Updated Left-Shift behavior");
   });
 
-  // Preedit anti-flicker
   document.getElementById("hab-preedit").addEventListener("change", (e) => {
     if (!e.target.value) return;
     applyTuneInstant({ preedit_mode: e.target.value }, LANG === "zh" ? "已更新内嵌预编辑模式" : "Updated inline preedit mode");
   });
 
-  // Smart punctuation switch
   document.getElementById("hab-smart-punc").addEventListener("change", (e) => {
     applyTuneInstant(
       { smart_punctuation: e.target.checked },
@@ -620,7 +950,6 @@ function bindAppearanceControls() {
     );
   });
 
-  // HiDPI switch
   document.getElementById("hab-hidpi").addEventListener("change", (e) => {
     applyTuneInstant(
       { hidpi: e.target.checked },
@@ -630,7 +959,6 @@ function bindAppearanceControls() {
     );
   });
 
-  // Cloud pinyin
   document.querySelectorAll("#seg-cloud button").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-cloud button").forEach((b) => b.classList.remove("active"));
@@ -639,7 +967,6 @@ function bindAppearanceControls() {
     });
   });
 
-  // Fuzzy chips
   document.querySelectorAll("#fuzzy-chips .chip-btn").forEach((chip) => {
     chip.addEventListener("click", () => chip.classList.toggle("active"));
   });
@@ -692,6 +1019,23 @@ function wireDropzone(zoneId, inputId, onPicked) {
   });
 }
 
+function resetDictFile() {
+  state.dictFile = null;
+  document.getElementById("dict-file").value = "";
+  const d = I18N[LANG] || I18N.zh;
+  document.getElementById("dict-drop-title").textContent = d.dict_drop_t;
+  document.getElementById("dict-drop-sub").textContent = d.dict_drop_d;
+  document.getElementById("btn-dict-clear").classList.add("hidden");
+}
+
+function resetBundleFile() {
+  state.bundleFile = null;
+  document.getElementById("bundle-file").value = "";
+  const d = I18N[LANG] || I18N.zh;
+  document.getElementById("bundle-drop-title").textContent = d.bun_drop_t;
+  document.getElementById("btn-bundle-clear").classList.add("hidden");
+}
+
 async function runDictImport(dryRun) {
   const name = document.getElementById("dict-name").value.trim();
   const mode = document.getElementById("dict-mode").value;
@@ -723,8 +1067,9 @@ async function runDictImport(dryRun) {
         "ok",
         res.backup_id || ""
       );
-      await loadImportedDicts();
-      await loadStatus();
+      resetDictFile();
+      document.getElementById("dict-text").value = "";
+      await refreshAll();
     }
   } catch (e) {
     showToast((LANG === "zh" ? "词库解析失败：" : "Dictionary error: ") + e.message, "err");
@@ -745,7 +1090,7 @@ async function loadImportedDicts() {
         <div class="row-main">
           <div class="row-title">
             <span>${esc(d.slug.replace(/^imedoc_/, ""))}</span>
-            <span class="badge badge-neutral">${d.target === "fcitx5-pinyin" ? "Fcitx5 拼音" : "Rime"}</span>
+            <span class="badge badge-neutral">${d.target === "fcitx5-pinyin" ? "Fcitx5 Pinyin" : "Rime"}</span>
             <span class="badge badge-brand">${esc(d.entries)} ${LANG === "zh" ? "词" : "words"}</span>
           </div>
           <div class="row-sub">${(d.size_bytes / 1024).toFixed(1)} KB</div>
@@ -761,8 +1106,7 @@ async function loadImportedDicts() {
         try {
           const res = await api("/api/dict/remove", "POST", { slug: btn.dataset.rmDict });
           showToast(LANG === "zh" ? "已移除词库" : "Dictionary removed", "ok", res.backup_id || "");
-          await loadImportedDicts();
-          await loadStatus();
+          await refreshAll();
         } catch (e) {
           showToast(e.message, "err");
         }
@@ -805,8 +1149,7 @@ async function loadPhrases() {
             text: btn.dataset.rmPhText,
           });
           showToast(LANG === "zh" ? "已删除快捷短语" : "Phrase deleted", "ok", res.backup_id || "");
-          await loadPhrases();
-          await loadStatus();
+          await refreshAll();
         } catch (e) {
           showToast(e.message, "err");
         }
@@ -900,6 +1243,24 @@ async function loadApps() {
 }
 
 /* ---------- 5. Setup, Migration & Backups ---------- */
+const PRESET_MAP = {
+  "rime-ice": { fw: "fcitx5", eng: "rime", dict: "rime-ice", schema: "full" },
+  "wanxiang": { fw: "fcitx5", eng: "rime", dict: "wanxiang", schema: "flypy" },
+  "pinyin": { fw: "fcitx5", eng: "pinyin", dict: "rime-ice", schema: "full" },
+};
+
+function syncPresetCardHighlight() {
+  const fw = document.getElementById("sel-fw").value;
+  const eng = document.getElementById("sel-eng").value;
+  const dict = document.getElementById("sel-dict").value;
+  const schema = document.getElementById("sel-schema").value;
+  document.querySelectorAll("#setup-presets .preset-card").forEach((card) => {
+    const p = PRESET_MAP[card.dataset.preset];
+    const match = Boolean(p) && p.fw === fw && p.eng === eng && (eng !== "rime" || (p.dict === dict && p.schema === schema));
+    card.classList.toggle("active", match);
+  });
+}
+
 function getSetupPayload() {
   return {
     framework: document.getElementById("sel-fw").value,
@@ -919,6 +1280,7 @@ async function refreshSetupPlan() {
   document.getElementById("wrap-dict").classList.toggle("hidden", !isRime);
   document.getElementById("wrap-schema").classList.toggle("hidden", !isRime);
   document.getElementById("wrap-gram").classList.toggle("hidden", !isWx);
+  syncPresetCardHighlight();
 
   try {
     const data = await api("/api/setup/plan", "POST", getSetupPayload());
@@ -973,7 +1335,10 @@ async function runBundleImport(dryRun) {
     const res = await api("/api/bundle/import", "POST", { archive_b64: b64, dry_run: dryRun });
     document.getElementById("bundle-output").textContent = (res.files || []).join("\n");
     showToast(res.message || "OK", "ok", dryRun ? "" : (res.backup_id || ""));
-    if (!dryRun) await refreshAll();
+    if (!dryRun) {
+      resetBundleFile();
+      await refreshAll();
+    }
   } catch (e) {
     showToast(e.message, "err");
   }
@@ -1026,7 +1391,7 @@ function bindSandbox() {
 
   function updateCount() {
     const m = inp.value.match(/[\u4e00-\u9fff]/g) || [];
-    document.getElementById("sb-cjk-count").textContent = `${m.length} ${LANG === "zh" ? "字" : "chars"}`;
+    document.getElementById("sb-cjk-count").textContent = String(m.length);
   }
   inp.addEventListener("compositionstart", () => {
     st.textContent = LANG === "zh" ? "正在输入中文..." : "Composing...";
@@ -1037,7 +1402,7 @@ function bindSandbox() {
   });
   inp.addEventListener("compositionend", () => {
     compCount += 1;
-    document.getElementById("sb-comp-count").textContent = `${compCount} ${LANG === "zh" ? "次" : "times"}`;
+    document.getElementById("sb-comp-count").textContent = String(compCount);
     document.getElementById("sb-preedit").textContent = "-";
     st.textContent = LANG === "zh" ? "✓ 已成功上屏中文" : "✓ CJK Committed";
     st.className = "badge badge-ok";
@@ -1053,7 +1418,7 @@ function bindSandbox() {
   document.getElementById("btn-sb-clear").addEventListener("click", () => {
     inp.value = "";
     compCount = 0;
-    document.getElementById("sb-comp-count").textContent = LANG === "zh" ? "0 次" : "0 times";
+    document.getElementById("sb-comp-count").textContent = "0";
     document.getElementById("sb-preedit").textContent = "-";
     st.textContent = LANG === "zh" ? "等待输入" : "Waiting";
     st.className = "badge badge-neutral";
@@ -1124,11 +1489,9 @@ async function loadStatus() {
     const st = await api("/api/status");
     state.status = st;
     state.activeThemeName = st.fcitx5_theme || "";
-    const matchTheme = state.themes.find((t) => t.fcitx5_theme_name === state.activeThemeName);
-    if (matchTheme) state.selectedThemeId = matchTheme.theme_id;
     updateDesktopEntryBtn(st.desktop_entry_installed);
+    syncAppearanceControls(st.settings);
 
-    // Update dict status header
     const rime = st.rime || {};
     document.getElementById("dict-rime-title").textContent = rime.exists
       ? (LANG === "zh" ? `当前 Rime 词库：${rime.family || "rime"} (${rime.schema || "-"})` : `Active Rime: ${rime.family || "rime"}`)
@@ -1158,14 +1521,20 @@ async function loadThemes() {
 }
 
 async function refreshAll() {
-  await Promise.all([loadDoctor(), loadStatus(), loadApps()]);
+  await Promise.all([
+    loadDoctor(),
+    loadStatus(),
+    loadApps(),
+    loadImportedDicts(),
+    loadPhrases(),
+    loadBackups(),
+  ]);
 }
 
 /* ---------- Boot ---------- */
 function boot() {
   initColorMode();
 
-  // Sidebar navigation
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => setView(btn.dataset.view));
   });
@@ -1175,7 +1544,7 @@ function boot() {
   });
   document.getElementById("scrim").addEventListener("click", closeMobileSidebar);
 
-  // Language toggle
+  // Language toggle (full bilingual)
   const langBtn = document.getElementById("btn-lang");
   langBtn.textContent = LANG === "zh" ? "EN" : "中文";
   applyI18n();
@@ -1218,9 +1587,11 @@ function boot() {
   wireDropzone("dict-dropzone", "dict-file", (file) => {
     state.dictFile = file;
     document.getElementById("dict-drop-title").textContent = file.name;
-    document.getElementById("dict-drop-sub").textContent = `${(file.size / 1024).toFixed(1)} KB · ${LANG === "zh" ? "正在自动解析预览..." : "Parsing preview..."}`;
+    document.getElementById("dict-drop-sub").textContent = `${(file.size / 1024).toFixed(1)} KB · ${LANG === "zh" ? "已选中，正在解析预览..." : "Selected, parsing preview..."}`;
+    document.getElementById("btn-dict-clear").classList.remove("hidden");
     runDictImport(true);
   });
+  document.getElementById("btn-dict-clear").addEventListener("click", resetDictFile);
   document.getElementById("btn-dict-preview").addEventListener("click", () => runDictImport(true));
   document.getElementById("btn-dict-apply").addEventListener("click", () => runDictImport(false));
   document.getElementById("btn-dict-update").addEventListener("click", async (e) => {
@@ -1271,8 +1642,7 @@ function boot() {
       document.getElementById("ph-code").value = "";
       document.getElementById("ph-text").value = "";
       showToast(LANG === "zh" ? `已添加短语 ${code} → ${text}` : `Added ${code} → ${text}`, "ok", res.backup_id || "");
-      await loadPhrases();
-      await loadStatus();
+      await refreshAll();
     } catch (e) {
       showToast(e.message, "err");
     }
@@ -1288,18 +1658,11 @@ function boot() {
     });
   });
   document.getElementById("btn-apps-refresh").addEventListener("click", loadApps);
-  document.getElementById("btn-apps-fix-all").addEventListener("click", runFixAll);
+  document.getElementById("btn-apps-fix-all").addEventListener("click", () => runFixCategory("app"));
 
   // Setup preset cards
-  const PRESET_MAP = {
-    "rime-ice": { fw: "fcitx5", eng: "rime", dict: "rime-ice", schema: "full" },
-    "wanxiang": { fw: "fcitx5", eng: "rime", dict: "wanxiang", schema: "flypy" },
-    "pinyin": { fw: "fcitx5", eng: "pinyin", dict: "rime-ice", schema: "full" },
-  };
   document.querySelectorAll("#setup-presets .preset-card").forEach((card) => {
     card.addEventListener("click", () => {
-      document.querySelectorAll("#setup-presets .preset-card").forEach((c) => c.classList.remove("active"));
-      card.classList.add("active");
       const p = PRESET_MAP[card.dataset.preset];
       if (!p) return;
       document.getElementById("sel-fw").value = p.fw;
@@ -1312,14 +1675,20 @@ function boot() {
   ["sel-fw", "sel-eng", "sel-dict", "sel-schema", "inp-mirror", "chk-gram"].forEach((id) => {
     document.getElementById(id).addEventListener("change", refreshSetupPlan);
   });
-  document.getElementById("btn-probe-mirror").addEventListener("click", async () => {
+  document.getElementById("btn-probe-mirror").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const res = await api("/api/mirror/probe", "POST", {});
       document.getElementById("inp-mirror").value = res.best_mirror || "";
-      showToast(res.best_mirror ? `优选镜像：${res.best_mirror}` : "GitHub 直连最快", "ok");
+      const rows = (res.results || []).map((r) => `${r.mirror || "github.com (direct)"}: ${r.ok ? r.latency_ms + " ms" : "unreachable"}`);
+      document.getElementById("mirror-results").textContent = rows.join("\n");
+      showToast(res.best_mirror ? `优选镜像：${res.best_mirror}` : (LANG === "zh" ? "GitHub 直连最快" : "Direct GitHub is fastest"), "ok");
       refreshSetupPlan();
-    } catch (e) {
-      showToast(e.message, "err");
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
     }
   });
   document.getElementById("btn-copy-cmd").addEventListener("click", async () => {
@@ -1373,8 +1742,10 @@ function boot() {
   wireDropzone("bundle-dropzone", "bundle-file", (file) => {
     state.bundleFile = file;
     document.getElementById("bundle-drop-title").textContent = file.name;
+    document.getElementById("btn-bundle-clear").classList.remove("hidden");
     runBundleImport(true);
   });
+  document.getElementById("btn-bundle-clear").addEventListener("click", resetBundleFile);
   document.getElementById("btn-bundle-inspect").addEventListener("click", () => runBundleImport(true));
   document.getElementById("btn-bundle-import").addEventListener("click", () => runBundleImport(false));
   document.getElementById("btn-bk-refresh").addEventListener("click", loadBackups);
@@ -1391,7 +1762,6 @@ function boot() {
     }
   });
 
-  // Initial load
   setView("overview");
   Promise.all([loadThemes(), refreshAll()]).catch((e) => showToast(e.message, "err"));
 }

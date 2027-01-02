@@ -72,6 +72,22 @@ CSP_HEADER = (
 )
 
 
+_APP_SUBLABELS: dict[str, tuple[str, str]] = {
+    "wps-office-et.desktop": ("表格 (ET)", "Spreadsheets (ET)"),
+    "wps-office-pdf.desktop": ("PDF 阅读器", "PDF"),
+    "wps-office-wpp.desktop": ("演示 (WPP)", "Presentation (WPP)"),
+    "wps-office-wps.desktop": ("文字 (WPS)", "Writer (WPS)"),
+    "wps-office-prometheus.desktop": ("综合主入口", "Main Launcher"),
+}
+
+
+def _format_app_label(display_name: str, desktop_filename: str, req_lang: str) -> str:
+    sub = _APP_SUBLABELS.get(desktop_filename.lower())
+    if sub:
+        return f"{display_name} · {sub[0] if req_lang == 'zh' else sub[1]}"
+    return display_name
+
+
 def _load_ui_asset(filename: str) -> str:
     """Read a packaged static UI asset cleanly across wheel, sdist, .deb, install.sh, and .pyz zipapp."""
     pkg = importlib.resources.files("imedoc.ui_assets")
@@ -203,7 +219,7 @@ def create_ui_server(
                     rows.append(
                         {
                             "app_id": a.app_id,
-                            "display_name": a.display_name,
+                            "display_name": _format_app_label(a.display_name, a.desktop_filename, req_lang),
                             "category": a.category,
                             "desktop_filename": a.desktop_filename,
                             "is_snap": a.is_snap,
@@ -707,8 +723,23 @@ def create_ui_server(
 
             if path in {"/api/fix/preview", "/api/fix/apply"}:
                 snap = probe.collect()
-                actions = plan_fixes(snap)
-                gnome_changed, gnome_cmd = apply_gnome_input_sources(snap, snap.active_framework, dry_run=True)
+                cat = str(body.get("category") or "").strip().lower()
+                if cat in {"env", "autostart", "profile", "behavior", "app"}:
+                    actions = plan_fixes(
+                        snap,
+                        include_env=(cat == "env"),
+                        include_autostart=(cat == "autostart"),
+                        include_profile=(cat == "profile"),
+                        include_behavior=(cat == "behavior"),
+                        include_apps=(cat == "app"),
+                    )
+                    gnome_changed, gnome_cmd = (False, "")
+                elif cat == "gnome-sources":
+                    actions = []
+                    gnome_changed, gnome_cmd = apply_gnome_input_sources(snap, snap.active_framework, dry_run=True)
+                else:
+                    actions = plan_fixes(snap)
+                    gnome_changed, gnome_cmd = apply_gnome_input_sources(snap, snap.active_framework, dry_run=True)
                 diff_txt = format_diff_preview(actions, lang=req_lang) if actions else ""
                 if gnome_changed:
                     diff_txt = (diff_txt + f"\n$ {gnome_cmd}").strip()

@@ -2,6 +2,16 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.35.0] - 2027-01-02
+
+### Fixed & Improved
+- **Full-Stack Web UI Reliability & State-Sync Overhaul (`src/imedoc/status.py`, `src/imedoc/webui.py`, `src/imedoc/ui_assets/`)**:
+  - **Real On-Disk Settings Readback**: Added `read_current_settings()` to `status.py` (`/api/status`) parsing actual `classicui.conf`, `fcitx5/config`, `rime.conf`, `pinyin.conf`, `punctuation.conf`, `cloudpinyin.conf`, and Rime `*.custom.yaml` so every switch, slider, dropdown, segmented toggle, and fuzzy chip on the Appearance & Habits page accurately reflects real user config across page reloads and Undo rollbacks.
+  - **Non-Destructive Theme Switching & Clean Hover Preview**: Clicking a theme card now applies ONLY `theme_id` without overwriting user font size or horizontal/vertical layout; hovering previews in the floating stage and restores cleanly on mouseleave, with only the active theme highlighted.
+  - **Per-Category Single-Row Fixes & Clear Multi-Component App Labels**: `POST /api/fix/apply` now accepts `category` so clicking a single row's Fix button only modifies that category (`IME013` also links straight to Apps); `WPS Office` components now display distinct labels (`WPS Office · 表格 (ET)`, `PDF`, `演示 (WPP)`, `文字 (WPS)`, `综合主入口`).
+  - **Complete 100% Bilingual (`中文` / `EN`) UI Coverage**: Every heading, button, option, and placeholder across all 7 views now translates cleanly with zero leftover strings.
+  - **UX Polish**: Added file clear buttons for Dict/Bundle dropzones, automatic dropzone reset after import, live mirror probe latency output, bidirectional Setup preset highlight sync, and full cross-view refresh on Toast Undo.
+
 ## [0.34.1] - 2027-01-02
 
 ### Fixed
