@@ -931,6 +931,7 @@ class SystemProbe:
         ghostty_config_exists, ghostty_gtk_im_module, ghostty_env_vars = self._detect_ghostty_config()
         gtk4_im_module = self._detect_gtk4_im_module()
         zed_terminal_env = self._detect_zed_terminal_env()
+        snap_desktop_apps = self._detect_snap_desktop_apps()
 
         return SystemSnapshot(
             os_id=os_id,
@@ -980,6 +981,7 @@ class SystemProbe:
             ghostty_env_vars=ghostty_env_vars,
             gtk4_im_module=gtk4_im_module,
             zed_terminal_env=zed_terminal_env,
+            snap_desktop_apps=snap_desktop_apps,
             home_dir=self.home_dir,
         )
 
@@ -1098,3 +1100,29 @@ class SystemProbe:
         if not isinstance(env_cfg, dict):
             return {}
         return {k: v.strip() for k, v in env_cfg.items() if k in IME_ENV_KEYS and isinstance(v, str) and v.strip()}
+
+    def _detect_snap_desktop_apps(self) -> tuple[str, ...]:
+        """List user-facing Snap desktop entries in /var/lib/snapd/desktop/applications/."""
+        snap_dir = self._sys_path("/var/lib/snapd/desktop/applications")
+        if not snap_dir.is_dir():
+            return ()
+        ignored_prefixes = (
+            "snap-store",
+            "firmware-updater",
+            "desktop-security-center",
+            "snapd-desktop-integration",
+            "prompting-client",
+        )
+        found: list[str] = []
+        for p in sorted(snap_dir.glob("*.desktop")):
+            low = p.name.lower()
+            if any(low.startswith(pref) for pref in ignored_prefixes):
+                continue
+            try:
+                content = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if _is_hidden_desktop_entry(content):
+                continue
+            found.append(p.name)
+        return tuple(found)

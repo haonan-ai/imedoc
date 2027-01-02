@@ -133,7 +133,7 @@ imedoc restore latest
 
 ## Core Features
 
-- **34 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`) & Live Status (`imedoc status`)**:
+- **35 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`) & Live Status (`imedoc status`)**:
   Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status & disabled `kimpanel` addon (`IME025`), conflicting `*-flags.conf` Wayland Ozone overrides (`IME026`), `classicui` `PerScreenDPI=False` HiDPI candidate-box drift (`IME027`), KDE Plasma 6 `kwinrc` Virtual Keyboard (`IME020`) & legacy global IM banner (`IME022`), invalid `=fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` tokens (`IME021`, `IME024`), broken Rime `*.custom.yaml` syntax (`IME023`), missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, Flatpak/Bottles passthrough (`IME019`), missing `fonts-noto-cjk`, and broken app launchers.
 - **Composable Setup, Interactive Wizard & Local Web UI (`imedoc setup`, `imedoc ui`)**:
   - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
@@ -154,7 +154,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (34 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (40 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (35 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (40 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |

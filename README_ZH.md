@@ -133,7 +133,7 @@ imedoc restore latest
 
 ## 核心特性
 
-- **34 项结构化体检规则（`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`）与实时状态看板（`imedoc status`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议与 Kimpanel 扩展/插件禁用检测（`IME025`）、`*-flags.conf` Wayland Ozone 冲突（`IME026`）、高分屏 `PerScreenDPI=False` 候选框漂移（`IME027`）、KDE Plasma 6 `kwinrc` 虚拟键盘与旧全局 IM 变量弹窗（`IME020`/`IME022`）、无效 `fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` 变量（`IME021`/`IME024`）、Rime `*.custom.yaml` 静默语法坑（`IME023`）、Flatpak/Bottles 透传（`IME019`）、`librime-plugin-lua`/`octagram` 漏装与桌面应用兼容缺口。
+- **35 项结构化体检规则（`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`）与实时状态看板（`imedoc status`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议与 Kimpanel 扩展/插件禁用检测（`IME025`）、`*-flags.conf` Wayland Ozone 冲突（`IME026`）、高分屏 `PerScreenDPI=False` 候选框漂移（`IME027`）、KDE Plasma 6 `kwinrc` 虚拟键盘与旧全局 IM 变量弹窗（`IME020`/`IME022`）、无效 `fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` 变量（`IME021`/`IME024`）、Rime `*.custom.yaml` 静默语法坑（`IME023`）、Flatpak/Bottles 透传（`IME019`）、`librime-plugin-lua`/`octagram` 漏装与桌面应用兼容缺口。
 - **自由组合装机、交互式向导与本地可视化 Web UI（`imedoc setup` / `imedoc ui`）**：
   - 支持通过 `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou` 自由搭配，也可启动终端交互向导（`imedoc setup -i`）或纯本地零外网请求 Web UI（`imedoc ui`，仅监听 `127.0.0.1`）。
   - 同时保留开箱预设：`gnome-ibus-rime`（Ubuntu GNOME Wayland 零坑稳妥版）、`fcitx5-rime`、`fcitx5-wanxiang`、`fcitx5-frost`、`ibus-frost`、`fcitx5-pinyin`、`ja-mozc`、`ko-hangul`，支持 `apt`/`pacman`/`dnf`/`rpm-ostree`/`zypper` 与 `--mirror` 国内镜像加速。

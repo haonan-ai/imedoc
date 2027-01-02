@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.27.0] - 2027-01-02
+
+### Added
+- **`IME035`: Strict Snap Sandbox + Fcitx5 GTK/Qt Compatibility Detector** (inspired by real Ubuntu user feedback on Xiaohongshu): Scans `/var/lib/snapd/desktop/applications/` for user-facing Snap apps (ignoring Ubuntu system snaps) and flags Fcitx5 environments on X11 / GNOME Wayland / forced `GTK_IM_MODULE=fcitx` where strict Snap runtimes lack `im-fcitx5.so`, guiding users to `imedoc fix` (Electron/Chromium Snaps), Fcitx5's `GTK_IM_MODULE=ibus` bridge, or native `.deb`/Flatpak builds while staying silent on IBus and clean native Wayland `text-input-v3` stacks.
+
 ## [0.26.0] - 2027-01-02
 
 ### Added

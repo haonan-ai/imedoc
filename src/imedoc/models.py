@@ -97,6 +97,7 @@ class SystemSnapshot:
     ghostty_env_vars: dict[str, str] = field(default_factory=dict)
     gtk4_im_module: str = ""
     zed_terminal_env: dict[str, str] = field(default_factory=dict)
+    snap_desktop_apps: tuple[str, ...] = ()
     home_dir: Path = field(default_factory=Path.home)
 
     @property
@@ -177,6 +178,7 @@ class SystemSnapshot:
             "ghostty_env_vars": dict(self.ghostty_env_vars),
             "gtk4_im_module": self.gtk4_im_module,
             "zed_terminal_env": dict(self.zed_terminal_env),
+            "snap_desktop_apps": list(self.snap_desktop_apps),
             "gnome_input_sources": [list(pair) for pair in self.gnome_input_sources],
             "installed_apps": [
                 {
