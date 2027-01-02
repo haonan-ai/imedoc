@@ -130,6 +130,21 @@ class TestIME038RimeSchemaPresence(unittest.TestCase):
         self.assertFalse(changed)
         self.assertEqual(cmd, "")
 
+    def test_expanded_app_rules_match_insiders_jetbrains_wechat_and_baidunetdisk(self) -> None:
+        from imedoc.apps import match_app_rule
+
+        for fname, expected_id in [
+            ("code-insiders.desktop", "vscode"),
+            ("android-studio.desktop", "jetbrains"),
+            ("rustrover.desktop", "jetbrains"),
+            ("wechat-universal.desktop", "wechat"),
+            ("baidunetdisk.desktop", "baidunetdisk"),
+        ]:
+            rule = match_app_rule(fname)
+            self.assertIsNotNone(rule, f"Expected match for {fname}")
+            assert rule is not None
+            self.assertEqual(rule.app_id, expected_id)
+
 
 class TestDesktopUILifecycle(unittest.TestCase):
     def test_health_and_csrf_protected_shutdown_and_409_while_job_running(self) -> None:
