@@ -13,7 +13,6 @@ from imedoc.backup import restore_backup
 from imedoc.cli import main
 from imedoc.fixer import apply_fixes
 from imedoc.models import PackageStatus, SystemSnapshot
-from imedoc.probe import SystemProbe
 from imedoc.tuner import (
     patch_fcitx5_cloudpinyin_conf,
     patch_fcitx5_pinyin_conf,
@@ -22,6 +21,7 @@ from imedoc.tuner import (
     plan_tune_actions,
 )
 from imedoc.webui import create_ui_server
+from tests.fixtures import make_ubuntu_probe
 
 
 class TestFcitx5DailyDriverTuner(unittest.TestCase):
@@ -121,7 +121,14 @@ class TestFcitx5DailyDriverTuner(unittest.TestCase):
                 0,
             )
 
-            probe = SystemProbe(home_dir=home, session_override="wayland", desktop_override="kde")
+            probe, _, _ = make_ubuntu_probe(
+                Path(td) / "webui_case",
+                desktop="KDE",
+                session="wayland",
+                dpkg_lines=["ii\tfcitx5\t5.1.7", "ii\tfcitx5-rime\t5.1.5", "ii\tfcitx5-chinese-addons\t5.1.7"],
+                running_comms=["fcitx5"],
+                im_config_active="fcitx5",
+            )
             server, token = create_ui_server(probe, host="127.0.0.1", port=0, lang="zh")
             port = server.server_address[1]
             thread = threading.Thread(target=server.serve_forever, daemon=True)

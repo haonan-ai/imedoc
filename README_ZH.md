@@ -86,9 +86,10 @@ imedoc import-dict ./baidu_terms.bdict --mode fcitx5-pinyin # -> Fcitx5 内置�
 imedoc export-dict my-words.txt                             # -> 导出便携 UTF-8 词库
 imedoc dict list
 
-# 配置高频快捷短语（如输入 yx 秒出邮箱）并随时查看实时输入法状态看板
+# 配置高频快捷短语、查看实时状态看板，或对正在运行的桌面应用与 D-Bus 门户做实时取证
 imedoc phrase add yx me@example.com
 imedoc status
+imedoc live
 
 # 换电脑/重装系统一键打包与恢复个人输入法配置、词库、皮肤与应用修复（含 SHA-256 校验与回滚）
 imedoc bundle export my-ime-backup.tar.gz

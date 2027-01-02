@@ -86,9 +86,10 @@ imedoc import-dict ./baidu_terms.bdict --mode fcitx5-pinyin # -> Fcitx5 built-in
 imedoc export-dict my-words.txt                             # -> Portable UTF-8 export
 imedoc dict list
 
-# Add quick custom phrase shortcuts (e.g. type `yx` -> your email) & inspect live status
+# Add quick custom phrase shortcuts, inspect live status, or audit live running GUI processes & D-Bus IM portals
 imedoc phrase add yx me@example.com
 imedoc status
+imedoc live
 
 # Export & restore your personal IME setup across machines (SHA-256 verified)
 imedoc bundle export my-ime-backup.tar.gz

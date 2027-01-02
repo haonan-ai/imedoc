@@ -30,6 +30,7 @@ from .doctor import (
 )
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
+from .live import collect_live_inspection, render_live_inspection
 from .phrases import add_custom_phrase, list_custom_phrases, remove_custom_phrase
 from .presets import ENGINES, FRAMEWORKS, PRESETS, RIME_DICT_ALIASES, recommend_preset
 from .probe import SystemProbe
@@ -109,6 +110,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_st = sub.add_parser("status", help="Show a fast one-screen live IME, Rime, theme, phrase, and app status card.")
     _add_lang(p_st)
     p_st.add_argument("--json", action="store_true", help="Output structured status JSON.")
+
+    # live
+    p_lv = sub.add_parser(
+        "live",
+        help="Forensic inspection of live D-Bus IM portal owners, systemd --user session drift, and running GUI apps (/proc).",
+    )
+    _add_lang(p_lv)
+    p_lv.add_argument("--json", action="store_true", help="Output structured forensic JSON.")
     # fix
     p_fix = sub.add_parser("fix", help="Preview or apply safe user-local IME compatibility fixes.")
     _add_lang(p_fix)
@@ -1108,6 +1117,16 @@ def cmd_status(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     return 0
 
 
+def cmd_live(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    insp = collect_live_inspection(snap)
+    if args.json:
+        print(json.dumps(insp.to_dict(lang=lang), indent=2, ensure_ascii=False))
+        return 0
+    print(render_live_inspection(insp, lang=lang))
+    return 0
+
+
 def cmd_phrase(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     fw = getattr(args, "framework", None) or (
@@ -1227,6 +1246,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {
         "doctor": cmd_doctor,
         "status": cmd_status,
+        "live": cmd_live,
         "fix": cmd_fix,
         "restore": cmd_restore,
         "setup": cmd_setup,

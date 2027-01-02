@@ -37,6 +37,7 @@ from .dict_import import (
 from .doctor import render_doctor_html, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .job_runner import SetupJobManager, has_gui_pkexec
+from .live import collect_live_inspection
 from .phrases import add_custom_phrase, list_custom_phrases, remove_custom_phrase
 from .presets import recommend_preset
 from .probe import SystemProbe
@@ -511,6 +512,15 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
       <strong>中文字形异体字 & 彩色 Emoji 快速肉眼验真</strong>
       <p class="sub">如果下面「直 / 骨 / 复 / 关 / 门」显示成日文字形，或 Emoji 变成黑白线框，说明系统缺简体中文字体优先级或彩色 Emoji 字体配置。</p>
       <div class="glyph-row" lang="zh-CN">直 骨 复 关 门 刃 误 绝 · 🚀 🐧 🍜 ✅</div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>实时运行进程 & D-Bus 输入法门户取证 (`imedoc live`)</strong>
+        <button class="btn sec" id="btn-live-scan" type="button">实时扫描进程与门户</button>
+      </div>
+      <p class="sub">直接读取本机 D-Bus 门户持有者、`systemd --user` 会话环境及正在运行的 GUI 应用 `/proc/&lt;pid&gt;/environ`（仅白名单 IME 变量，零隐私泄露），一眼定位“改完配置但应用未重启”或“ibus-daemon 抢占门户”问题。</p>
+      <div id="live-dbus" style="margin-top:8px;"></div>
+      <div id="live-apps" style="margin-top:8px;"></div>
     </div>
   </section>
 
@@ -1062,6 +1072,44 @@ async function loadAppsMatrix() {{
 const btnAppsRef = document.getElementById("btn-apps-refresh");
 if (btnAppsRef) btnAppsRef.addEventListener("click", loadAppsMatrix);
 
+async function loadLive() {{
+  const dEl = document.getElementById("live-dbus");
+  const aEl = document.getElementById("live-apps");
+  if (!dEl || !aEl) return;
+  try {{
+    const data = await api("/api/live?lang=" + LANG);
+    const owners = (data.dbus_owners || []).map(o =>
+      `<div class="kv"><div class="k">${{esc(o.bus_name)}}</div><div class="v">${{o.owned ? `PID ${{o.pid}} (${{esc(o.comm || "?")}})` : "未占用"}}</div></div>`
+    ).join("");
+    const alerts = [].concat(data.dbus_alerts || [], data.systemd_drift || []).map(msg =>
+      `<div class="finding"><span class="badge b-WARN">WARN</span>${{esc(msg)}}</div>`
+    ).join("");
+    dEl.innerHTML = `<div class="grid">${{owners}}</div>${{alerts}}`;
+    const apps = data.running_apps || [];
+    if (!apps.length) {{
+      aEl.innerHTML = `<p class="sub">当前未检测到正在运行的受追踪桌面应用。</p>`;
+    }} else {{
+      aEl.innerHTML = apps.map(a => {{
+        const envTxt = Object.entries(a.env || {{}}).map(([k, v]) => `${{k}}=${{v}}`).join(" ") || "-";
+        const issues = (a.issues || []).map(i => `<div style="margin-top:3px;font-size:13px;">→ ${{esc(i)}}</div>`).join("");
+        return `
+          <div class="finding">
+            <div><span class="badge b-${{esc(a.status)}}">${{esc(a.status)}}</span><strong>${{esc(a.display_name)}}</strong>
+              <span class="pill" style="margin-left:6px;">PID ${{a.pid}} · ${{esc(a.sandbox)}}</span>
+            </div>
+            <div class="sub" style="margin-top:3px;">env: <code>${{esc(envTxt)}}</code></div>
+            ${{issues}}
+          </div>
+        `;
+      }}).join("");
+    }}
+  }} catch (e) {{
+    dEl.innerHTML = `<p class="sub">Error: ${{esc(e.message)}}</p>`;
+  }}
+}}
+const btnLive = document.getElementById("btn-live-scan");
+if (btnLive) btnLive.addEventListener("click", loadLive);
+
 async function readDictPayload(dryRun) {{
   const fileInput = document.getElementById("dict-file");
   const mode = document.getElementById("dict-mode").value;
@@ -1232,6 +1280,7 @@ syncSetupVisibility();
 loadDoctor();
 loadStatus();
 loadAppsMatrix();
+loadLive();
 previewSetup();
 loadThemes();
 </script>
@@ -1305,6 +1354,10 @@ def create_ui_server(
             if path == "/api/status":
                 snap = probe.collect()
                 self._send_json(HTTPStatus.OK, collect_status(snap, probe_live=True))
+                return
+            if path == "/api/live":
+                snap = probe.collect()
+                self._send_json(HTTPStatus.OK, collect_live_inspection(snap).to_dict(lang=req_lang))
                 return
             if path == "/api/apps":
                 snap = probe.collect()

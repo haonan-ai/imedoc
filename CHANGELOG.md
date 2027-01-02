@@ -2,6 +2,17 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.31.0] - 2027-01-02
+
+### Added
+- **Live Process & D-Bus IM Portal Forensic Inspector (`imedoc live [--json]` + `imedoc ui` `/api/live`)**:
+  - Queries session D-Bus (`org.fcitx.Fcitx5`, `org.freedesktop.portal.Fcitx`, `org.freedesktop.portal.IBus`, `org.freedesktop.IBus`) to detect live D-Bus portal hijacks (e.g., `ibus-daemon` stealing `org.freedesktop.portal.IBus` from `fcitx5`).
+  - Audits `systemd --user show-environment` against the active stack to detect post-fix session drift (telling users when configs are fixed and only re-login is needed).
+  - Inspects user-owned running GUI apps via `/proc/<pid>/environ` and `cmdline` (strictly whitelisting IME/display keys — zero secrets read, skipping headless CLIs and Chromium/Electron helper subprocesses) to flag live Snap/Flatpak/Electron apps running with stale or invalid IM env vars/flags.
+
+### Fixed
+- **Clean-Room CI Test Isolation (`tests/test_v0300_fcitx5_daily_tuner.py`)**: Replaced host `SystemProbe` with deterministic `make_ubuntu_probe` so Fcitx5 daily-driver tuner Web UI tests pass identically on clean CI runners without `fcitx5` installed.
+
 ## [0.30.0] - 2027-01-02
 
 ### Added
