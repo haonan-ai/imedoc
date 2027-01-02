@@ -2,6 +2,13 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.21.0] - 2027-01-02
+
+### Added
+- **Native Linux Desktop App Menu Integration (`imedoc desktop-entry` + `.deb` + `install.sh`)**: Ships a clean vector SVG icon (`assets/imedoc.svg`) and XDG `.desktop` launcher (`imedoc 输入法医生` / `imedoc IME Doctor`) that launches the local Web UI workbench directly from GNOME/KDE/XFCE application menus without opening a terminal. Automatically bundled into release `.deb` packages (with `postinst`/`postrm` cache refresh hooks) and installed by `install.sh`.
+- **China-Friendly Auto-Mirror Probing & Fallback (`--mirror auto` + `install.sh`)**: Added `probe_best_mirror()` and `--mirror auto` to `imedoc setup` (fast-pathing direct GitHub when responsive and automatically falling back to reachable mirrors like `gh-proxy.com` / `ghfast.top` / `kkgithub.com` on failure), plus automatic mirror fallback in `install.sh` (`IMEDOC_MIRROR=auto`).
+- **Upgraded `imedoc ui` Workbench with Live IME Typing Sandbox**: Added a zero-upload local **Typing & Candidate-Box Verification Sandbox** tab (live `compositionstart`/`compositionupdate`/`compositionend` telemetry, CJK character counter, hotkey readout, simplified Chinese variant glyph & Color Emoji visual check), 1-click **Mirror Speed Probe** button, 1-click **App Menu Icon** install/remove toggle, and inline SVG favicon.
+
 ## [0.20.0] - 2027-01-02
 
 ### Added

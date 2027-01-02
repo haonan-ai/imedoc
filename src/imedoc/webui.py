@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import secrets
@@ -15,16 +16,24 @@ from typing import Any
 
 from . import __version__
 from .backup import list_backups, restore_backup, snapshot_gsettings_keys
+from .desktop_entry import (
+    IMEDOC_ICON_SVG,
+    install_user_desktop_entry,
+    is_desktop_entry_installed,
+    remove_user_desktop_entry,
+)
 from .doctor import render_doctor_html, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .presets import recommend_preset
 from .probe import SystemProbe
-from .setup_flow import build_setup_plan, render_setup_plan, rime_user_dir
+from .setup_flow import build_setup_plan, probe_best_mirror, render_setup_plan, rime_user_dir
 from .tuner import (
     apply_gnome_input_sources,
     plan_ibus_gsettings_tune,
     plan_tune_actions,
 )
+
+FAVICON_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(IMEDOC_ICON_SVG.encode("utf-8")).decode("ascii")
 
 CSP_HEADER = (
     "default-src 'none'; "
@@ -68,7 +77,7 @@ def render_ui_html(token: str, lang: str = "zh") -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{CSP_HEADER}">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="{FAVICON_DATA_URI}">
 <title>imedoc v{__version__} — Linux CJK IME UI</title>
 <style>
 :root {{
@@ -120,15 +129,30 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
 .cmd-box {{ display:flex; gap:8px; align-items:center; background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; font-family:monospace; font-size:13px; }}
 .cmd-box code {{ flex:1; word-break:break-all; }}
 .status {{ font-size:13px; color:var(--muted); margin-top:8px; min-height:20px; }}
+.sandbox-area {{
+  width:100%; min-height:118px; background:var(--card2); color:var(--text);
+  border:2px solid var(--border); border-radius:10px; padding:12px 14px;
+  font-size:18px; line-height:1.6; resize:vertical; font-family:inherit;
+}}
+.sandbox-area:focus {{ outline:none; border-color:var(--accent); }}
+.glyph-row {{
+  display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+  background:var(--card2); border:1px solid var(--border); border-radius:8px;
+  padding:12px 14px; font-size:24px; letter-spacing:4px;
+}}
+.pill {{ display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--card2); border:1px solid var(--border); }}
+.pill.ok {{ border-color:var(--ok); color:var(--ok); }}
+.pill.warn {{ border-color:var(--warn); color:var(--warn); }}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>imedoc v{__version__} <span class="sub" id="hdr-sub">Linux 中文/CJK 输入法可视化控制台（纯本地 127.0.0.1）</span></h1>
+      <h1>imedoc v{__version__} <span class="sub" id="hdr-sub">Linux 中文/CJK 输入法可视化工作台（纯本地 127.0.0.1）</span></h1>
     </div>
     <div class="row" style="margin:0;">
+      <button class="btn sec" id="btn-desktop-entry" type="button">安装桌面图标</button>
       <button class="btn sec" id="btn-lang" type="button">EN / 中文</button>
       <a class="btn sec" href="/api/doctor.html" target="_blank" rel="noopener" style="text-decoration:none;" id="btn-export">导出 HTML 报告</a>
     </div>
@@ -138,6 +162,7 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
     <button class="tab active" data-tab="doctor" id="t-doctor">体检诊断</button>
     <button class="tab" data-tab="setup" id="t-setup">组合方案向导</button>
     <button class="tab" data-tab="fix" id="t-fix">一键修复 & 调优</button>
+    <button class="tab" data-tab="sandbox" id="t-sandbox">打字验真沙盒</button>
     <button class="tab" data-tab="restore" id="t-restore">快照回滚</button>
   </nav>
 
@@ -199,9 +224,10 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
         </label>
       </div>
       <div class="row">
-        <label><span data-i18n="mirror">可选 GitHub 镜像前缀</span>
-          <input id="inp-mirror" type="text" placeholder="留空直连，或填 https://ghfast.top">
+        <label><span data-i18n="mirror">GitHub 镜像（国内建议点右侧测速或填 auto）</span>
+          <input id="inp-mirror" type="text" placeholder="留空直连，填 auto 自动优选，或 https://gh-proxy.com">
         </label>
+        <button class="btn sec" id="btn-probe-mirror" type="button">国内镜像自动测速</button>
         <label class="chk" id="wrap-gram"><input id="chk-gram" type="checkbox"> <span data-i18n="gram">附带万象长句语法模型 (~366 MB)</span></label>
         <button class="btn" id="btn-plan" type="button">生成安装计划</button>
       </div>
@@ -265,6 +291,34 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
       </div>
       <div class="status" id="tune-status"></div>
       <pre id="tune-diff"></pre>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-sandbox">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>即时中文打字与候选框验真沙盒（100% 本地内存，不落盘不联网）</strong>
+        <div class="row" style="margin:0;">
+          <span class="pill" id="sb-ime-state">等待输入 / Waiting</span>
+          <button class="btn sec" id="btn-sb-clear" type="button">清空</button>
+        </div>
+      </div>
+      <p class="sub">装完或修完输入法后，直接点击下方输入框，按切换键（如 Super+Space / Ctrl+Space / Shift）敲一段中文，立刻确认：① 能否顺利唤起中文候选框 ② 候选框是否紧跟光标（不飘到左上角）③ 双拼/全拼上屏是否流畅。</p>
+      <div class="cmd-box" style="margin-bottom:10px;">
+        <code id="sb-sample">参考测试句：今天在 Linux 桌面打中文非常顺滑，候选框不漂移也不卡顿。</code>
+      </div>
+      <textarea id="sb-input" class="sandbox-area" placeholder="点这里开始敲中文，例如：nihao shijie ..."></textarea>
+      <div class="grid" style="margin-top:12px;">
+        <div class="kv"><div class="k">IME 组合事件 (Composition)</div><div class="v" id="sb-comp-count">0 次（尚未检测到中文上屏）</div></div>
+        <div class="kv"><div class="k">实时候选/预编辑串 (Preedit)</div><div class="v" id="sb-preedit">-</div></div>
+        <div class="kv"><div class="k">已输入中文字数</div><div class="v" id="sb-cjk-count">0 字</div></div>
+        <div class="kv"><div class="k">最近按键 / 切换快捷键</div><div class="v" id="sb-last-key">-</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <strong>中文字形异体字 & 彩色 Emoji 快速肉眼验真</strong>
+      <p class="sub">如果下面「直 / 骨 / 复 / 关 / 门」显示成日文字形，或 Emoji 变成黑白线框，说明系统缺简体中文字体优先级或彩色 Emoji 字体配置。</p>
+      <div class="glyph-row" lang="zh-CN">直 骨 复 关 门 刃 误 绝 · 🚀 🐧 🍜 ✅</div>
     </div>
   </section>
 
@@ -342,6 +396,13 @@ async function loadDoctor() {{
   document.getElementById("env-grid").innerHTML = cards.map(
     ([k, v]) => `<div class="kv"><div class="k">${{esc(k)}}</div><div class="v">${{esc(v)}}</div></div>`
   ).join("");
+  const deBtn = document.getElementById("btn-desktop-entry");
+  if (deBtn) {{
+    deBtn.dataset.installed = data.desktop_entry_installed ? "1" : "0";
+    deBtn.textContent = data.desktop_entry_installed
+      ? (LANG === "zh" ? "桌面图标已装 ✓" : "App Icon Installed ✓")
+      : (LANG === "zh" ? "安装桌面图标" : "Install App Icon");
+  }}
   document.getElementById("findings-list").innerHTML = data.findings.map(f => `
     <div class="finding">
       <div><span class="badge b-${{esc(f.severity)}}">${{esc(f.severity)}}</span><strong>[${{esc(f.code)}}] ${{esc(f.title)}}</strong></div>
@@ -375,10 +436,90 @@ async function previewSetup() {{
 
 document.getElementById("btn-plan").addEventListener("click", previewSetup);
 document.getElementById("btn-refresh").addEventListener("click", loadDoctor);
+document.getElementById("btn-desktop-entry").addEventListener("click", async () => {{
+  const btn = document.getElementById("btn-desktop-entry");
+  const remove = btn.dataset.installed === "1";
+  btn.disabled = true;
+  try {{
+    const data = await api("/api/desktop-entry", "POST", {{ action: remove ? "remove" : "install" }});
+    btn.dataset.installed = data.installed ? "1" : "0";
+    btn.textContent = data.installed
+      ? (LANG === "zh" ? "桌面图标已装 ✓" : "App Icon Installed ✓")
+      : (LANG === "zh" ? "安装桌面图标" : "Install App Icon");
+  }} catch (e) {{
+    alert("Error: " + e.message);
+  }} finally {{
+    btn.disabled = false;
+  }}
+}});
+document.getElementById("btn-probe-mirror").addEventListener("click", async () => {{
+  const btn = document.getElementById("btn-probe-mirror");
+  const st = document.getElementById("setup-status");
+  btn.disabled = true;
+  st.textContent = LANG === "zh" ? "正在测速 GitHub 直连与国内镜像..." : "Probing GitHub direct & mirrors...";
+  try {{
+    const data = await api("/api/mirror/probe", "POST", {{}});
+    document.getElementById("inp-mirror").value = data.best_mirror || "";
+    const summary = (data.results || []).map(r => `${{r.mirror || "direct"}}: ${{r.ok ? r.latency_ms + "ms" : "fail"}}`).join(" | ");
+    st.textContent = (data.best_mirror ? "优选镜像: " + data.best_mirror : "GitHub 直连畅通") + " (" + summary + ")";
+    previewSetup();
+  }} catch (e) {{
+    st.textContent = "Mirror probe failed: " + e.message;
+  }} finally {{
+    btn.disabled = false;
+  }}
+}});
 document.getElementById("btn-copy").addEventListener("click", async () => {{
   const cmd = document.getElementById("cli-cmd").textContent;
   try {{ await navigator.clipboard.writeText(cmd); document.getElementById("setup-status").textContent = "Copied!"; }}
   catch (_) {{ document.getElementById("setup-status").textContent = cmd; }}
+}});
+
+// Live IME typing sandbox telemetry
+let sbCompCount = 0;
+const sbInput = document.getElementById("sb-input");
+const sbState = document.getElementById("sb-ime-state");
+const sbCompEl = document.getElementById("sb-comp-count");
+const sbPreeditEl = document.getElementById("sb-preedit");
+const sbCjkEl = document.getElementById("sb-cjk-count");
+const sbKeyEl = document.getElementById("sb-last-key");
+function updateSandboxStats() {{
+  const val = sbInput.value || "";
+  const cjk = (val.match(/[\u4e00-\u9fff]/g) || []).length;
+  sbCjkEl.textContent = cjk + " 字";
+  if (cjk > 0) {{
+    sbState.className = "pill ok";
+    sbState.textContent = "中文输入正常 ✓ (" + cjk + " 字)";
+  }}
+}}
+sbInput.addEventListener("compositionstart", () => {{
+  sbState.className = "pill ok";
+  sbState.textContent = "IME 候选拼写中...";
+}});
+sbInput.addEventListener("compositionupdate", (e) => {{
+  sbPreeditEl.textContent = e.data || "-";
+}});
+sbInput.addEventListener("compositionend", (e) => {{
+  sbCompCount += 1;
+  sbCompEl.textContent = sbCompCount + " 次（最近上屏：" + (e.data || "-") + "）";
+  sbPreeditEl.textContent = "-";
+  updateSandboxStats();
+}});
+sbInput.addEventListener("input", updateSandboxStats);
+sbInput.addEventListener("keydown", (e) => {{
+  const mods = [e.ctrlKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.metaKey ? "Super" : "", e.shiftKey ? "Shift" : ""].filter(Boolean);
+  const keyName = e.key === " " ? "Space" : e.key;
+  sbKeyEl.textContent = (mods.length ? mods.join("+") + "+" : "") + keyName;
+}});
+document.getElementById("btn-sb-clear").addEventListener("click", () => {{
+  sbInput.value = "";
+  sbCompCount = 0;
+  sbCompEl.textContent = "0 次（尚未检测到中文上屏）";
+  sbPreeditEl.textContent = "-";
+  sbCjkEl.textContent = "0 字";
+  sbState.className = "pill";
+  sbState.textContent = "等待输入 / Waiting";
+  sbInput.focus();
 }});
 
 async function runFix(apply) {{
@@ -519,6 +660,7 @@ def create_ui_server(
                     {
                         "version": __version__,
                         "recommended": rec_id,
+                        "desktop_entry_installed": is_desktop_entry_installed(home_dir=probe.home_dir),
                         "snapshot": snap.to_dict(),
                         "findings": [f.to_dict(lang=req_lang) for f in findings],
                     },
@@ -561,6 +703,43 @@ def create_ui_server(
 
             req_lang = "en" if body.get("lang") == "en" else lang
             path = self.path.partition("?")[0]
+
+            if path == "/api/desktop-entry":
+                action = str(body.get("action") or "install").strip().lower()
+                if action == "remove":
+                    removed = remove_user_desktop_entry(home_dir=probe.home_dir, refresh_cache=False)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "installed": is_desktop_entry_installed(home_dir=probe.home_dir),
+                            "removed": [str(p) for p in removed],
+                        },
+                    )
+                    return
+                desktop_path, icon_path = install_user_desktop_entry(home_dir=probe.home_dir, refresh_cache=False)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "installed": True,
+                        "desktop_path": str(desktop_path),
+                        "icon_path": str(icon_path),
+                    },
+                )
+                return
+
+            if path == "/api/mirror/probe":
+                best_mirror, probe_results = probe_best_mirror(timeout=3.0)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "best_mirror": best_mirror or "",
+                        "results": [
+                            {"mirror": m, "ok": ok, "latency_ms": ms}
+                            for m, ok, ms in probe_results
+                        ],
+                    },
+                )
+                return
 
             if path == "/api/setup/plan":
                 snap = probe.collect()

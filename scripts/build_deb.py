@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from imedoc import __version__
+from imedoc.desktop_entry import IMEDOC_ICON_SVG, render_desktop_entry
 
 DIST = ROOT / "dist"
 
@@ -27,10 +28,14 @@ def build_deb() -> Path:
         lib_dir = pkg_root / "usr/lib/imedoc/imedoc"
         bin_dir = pkg_root / "usr/bin"
         doc_dir = pkg_root / "usr/share/doc/imedoc"
+        apps_dir = pkg_root / "usr/share/applications"
+        icon_dir = pkg_root / "usr/share/icons/hicolor/scalable/apps"
 
         debian_dir.mkdir(parents=True)
         bin_dir.mkdir(parents=True)
         doc_dir.mkdir(parents=True)
+        apps_dir.mkdir(parents=True)
+        icon_dir.mkdir(parents=True)
 
         shutil.copytree(
             ROOT / "src/imedoc",
@@ -52,6 +57,26 @@ def build_deb() -> Path:
         )
         launcher.chmod(0o755)
 
+        (icon_dir / "imedoc.svg").write_text(IMEDOC_ICON_SVG, encoding="utf-8")
+        desktop_file = apps_dir / "imedoc.desktop"
+        desktop_file.write_text(render_desktop_entry("/usr/bin/imedoc ui", icon_ref="imedoc"), encoding="utf-8")
+        desktop_file.chmod(0o644)
+
+        post_hook = (
+            "#!/bin/sh\n"
+            "set -e\n"
+            "if command -v update-desktop-database >/dev/null 2>&1; then\n"
+            "  update-desktop-database -q /usr/share/applications || true\n"
+            "fi\n"
+            "if command -v gtk-update-icon-cache >/dev/null 2>&1; then\n"
+            "  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true\n"
+            "fi\n"
+        )
+        for hook_name in ("postinst", "postrm"):
+            hook_path = debian_dir / hook_name
+            hook_path.write_text(post_hook, encoding="utf-8")
+            hook_path.chmod(0o755)
+
         control = (
             "Package: imedoc\n"
             f"Version: {__version__}\n"
@@ -62,9 +87,9 @@ def build_deb() -> Path:
             "Maintainer: haonan-ai <100451453+haonan-ai@users.noreply.github.com>\n"
             "Homepage: https://github.com/haonan-ai/imedoc\n"
             "Description: Linux/Ubuntu CJK IME doctor, smart setup, and compatibility fixer\n"
-            " Zero-dependency CLI that diagnoses Fcitx5/IBus/Wayland/Rime conflicts,\n"
-            " installs modern open-source CJK IME stacks, patches Electron/Qt desktop\n"
-            " apps via safe user-local overrides, and supports lossless rollback.\n"
+            " Zero-dependency CLI & local Web UI that diagnoses Fcitx5/IBus/Wayland/Rime\n"
+            " conflicts, installs modern open-source CJK IME stacks, patches Electron/Qt\n"
+            " desktop apps via safe user-local overrides, and supports lossless rollback.\n"
         )
         (debian_dir / "control").write_text(control, encoding="utf-8")
 

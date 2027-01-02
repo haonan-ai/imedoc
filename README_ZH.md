@@ -31,21 +31,20 @@
 
 > 仅需 **Python 3.10+**（Ubuntu 22.04 / 24.04 / 26.04、Debian 12+、CachyOS / Arch Linux、Fedora Workstation 均已预装，彻底规避 PEP 668 `pip` 报错）。
 
-### 1. 安装
+### 1. 安装（自带系统应用菜单图标，不懂终端也能点开用）
 ```bash
-# 方式 A：通过 PyPI / uvx 免安装运行或 pipx 安装
+# 方式 A（Ubuntu / Debian 新手最推荐）：安装 Release 的 .deb 包，装完直接在开始菜单点开「imedoc 输入法医生」！
+sudo apt install ./imedoc_<version>_all.deb
+
+# 方式 B（一行命令免 pip 用户态安装：自动探活国内镜像容错 + 自动添加应用菜单图标）：
+curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
+
+# 方式 C（开发者 / uvx 免安装体验）：
+uvx imedoc ui                  # 直接打开纯本地可视化工作台（含实时打字验真沙盒）
 uvx imedoc doctor
 pipx install imedoc            # 或：uv tool install imedoc
-
-# 方式 B：一行命令零 pip 用户态安装（天然避开 Ubuntu 24.04 PEP 668 限制）
-curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 ```
-也可以直接安装 Release 提供的 `.deb` 包或源码直接运行：
-```bash
-sudo apt install ./imedoc_<version>_all.deb
-# 或免安装直接运行：
-PYTHONPATH=src python3 -m imedoc doctor
-```
+也可以源码免安装直接运行（`PYTHONPATH=src python3 -m imedoc doctor`），或随时运行 `imedoc desktop-entry` 安装/移除桌面菜单图标。
 
 ### 2. 一键体检（纯只读，不改动任何文件）
 ```bash
@@ -55,7 +54,8 @@ imedoc doctor
 ### 3. 一键开箱即用安装（自动配好输入法档案、预编译词库并修复应用兼容）
 ```bash
 # 一条命令搞定装包、词库拉取与预编译、输入法档案/GNOME 输入源同步、以及应用兼容修复
-imedoc setup
+# 国内网络建议加 `--mirror auto` 自动测速直连/镜像，避免 git clone 卡死
+imedoc setup --mirror auto
 
 # 自由组合：框架 (fcitx5/ibus) + 引擎 (rime/pinyin) + 词库 (rime-ice 雾凇 / wanxiang 万象 / rime-frost 白霜) + 全拼/双拼
 imedoc setup --framework fcitx5 --engine rime --dict rime-frost --schema flypy

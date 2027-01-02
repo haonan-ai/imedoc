@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -35,11 +40,19 @@ class SetupStep:
     requires_sudo: bool = False
 
 
+DEFAULT_MIRROR_CANDIDATES: tuple[str, ...] = (
+    "",
+    "https://gh-proxy.com",
+    "https://ghfast.top",
+    "https://kkgithub.com",
+)
+
+
 def resolve_git_url(url: str, mirror: str | None = None) -> str:
     """Apply either a URL-prefix proxy (e.g. https://ghfast.top) or a domain mirror (e.g. https://kkgithub.com)."""
-    if not mirror:
+    if not mirror or mirror.strip().lower() in {"direct", "none"}:
         return url
-    mirror_clean = mirror.rstrip("/")
+    mirror_clean = mirror.strip().rstrip("/")
     if not url.startswith("https://github.com/"):
         return url
     rel_path = url[len("https://github.com/"):]
@@ -47,6 +60,68 @@ def resolve_git_url(url: str, mirror: str | None = None) -> str:
     if mirror_clean.endswith("/github.com") or "github" in host:
         return f"{mirror_clean}/{rel_path}"
     return f"{mirror_clean}/{url}"
+
+
+def _default_url_probe(url: str, timeout: float) -> bool:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "imedoc-mirror-probe/1.0"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= getattr(resp, "status", 200) < 400
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False
+
+
+def probe_best_mirror(
+    test_url: str = "https://github.com/iDvel/rime-ice.git/info/refs?service=git-upload-pack",
+    candidates: Sequence[str] = DEFAULT_MIRROR_CANDIDATES,
+    *,
+    timeout: float = 3.5,
+    direct_fast_threshold: float = 1.8,
+    probe_fn: Callable[[str, float], bool] | None = None,
+) -> tuple[str | None, list[tuple[str, bool, float]]]:
+    """Probe direct GitHub and fallback mirrors; return (best_mirror_or_None_for_direct, results).
+
+    Each result tuple is (candidate_label, ok, latency_ms) where candidate_label is '' for direct.
+    """
+    fn = probe_fn or _default_url_probe
+    cand_list = list(candidates)
+    results: list[tuple[str, bool, float]] = []
+
+    def _measure(cand: str) -> tuple[str, bool, float]:
+        target = resolve_git_url(test_url, mirror=cand or None)
+        t0 = time.monotonic()
+        try:
+            ok = bool(fn(target, timeout))
+        except (urllib.error.URLError, TimeoutError, OSError, RuntimeError, ValueError):
+            ok = False
+        ms = round((time.monotonic() - t0) * 1000.0, 1)
+        return cand, ok, ms
+
+    # Fast-path direct GitHub check so users with good connectivity don't wait on mirrors
+    remaining = cand_list
+    if "" in cand_list:
+        direct_res = _measure("")
+        results.append(direct_res)
+        if direct_res[1] and (direct_res[2] / 1000.0) <= direct_fast_threshold:
+            return None, results
+        remaining = [c for c in cand_list if c != ""]
+
+    if remaining:
+        with ThreadPoolExecutor(max_workers=min(4, len(remaining))) as pool:
+            futs = [pool.submit(_measure, c) for c in remaining]
+            for fut in as_completed(futs):
+                results.append(fut.result())
+
+    healthy = [r for r in results if r[1]]
+    if not healthy:
+        return None, results
+    healthy.sort(key=lambda r: r[2])
+    best = healthy[0][0]
+    return (best or None), results
 
 
 def rime_user_dir(framework: str, home_dir: Path) -> Path:
@@ -67,6 +142,7 @@ def build_setup_plan(
     framework: str | None = None,
     engine: str | None = None,
     rime_dict: str | None = None,
+    probe_fn: Callable[[str, float], bool] | None = None,
 ) -> tuple[SetupPreset, list[SetupStep]]:
     """Build an explicit, auditable list of setup commands without mutating anything."""
     chosen_id = resolve_composable_preset(
@@ -176,6 +252,11 @@ def build_setup_plan(
                 )
             )
 
+    resolved_mirror = mirror
+    if mirror and mirror.strip().lower() == "auto":
+        best_mirror, _ = probe_best_mirror(probe_fn=probe_fn)
+        resolved_mirror = best_mirror
+
     # Upstream open-source Rime dictionary/schema cloning (never bundled in imedoc!)
     existing_markers = set(snapshot.rime_dirs.get(preset.framework, []))
     for src in preset.upstream_sources:
@@ -186,7 +267,7 @@ def build_setup_plan(
             else ("rime-frost" if "rime-frost" in src.url else "rime-ice")
         )
         if expected_marker not in existing_markers:
-            url = resolve_git_url(src.url, mirror=mirror)
+            url = resolve_git_url(src.url, mirror=resolved_mirror)
             steps.append(
                 SetupStep(
                     kind="git-clone",
@@ -229,7 +310,7 @@ def build_setup_plan(
             if with_grammar:
                 gram_path = dest / WANXIANG_GRAM_FILENAME
                 if not gram_path.is_file():
-                    gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=mirror)
+                    gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=resolved_mirror)
                     steps.append(
                         SetupStep(
                             kind="download-gram",
@@ -261,7 +342,7 @@ def build_setup_plan(
             if with_grammar:
                 gram_path = dest / WANXIANG_GRAM_FILENAME
                 if not gram_path.is_file():
-                    gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=mirror)
+                    gram_url = resolve_git_url(WANXIANG_GRAM_URL, mirror=resolved_mirror)
                     steps.append(
                         SetupStep(
                             kind="download-gram",
@@ -358,12 +439,42 @@ def render_setup_plan(preset: SetupPreset, steps: list[SetupStep], lang: str = "
     return "\n".join(lines)
 
 
+def _fallback_mirror_command(
+    st: SetupStep,
+    probe_fn: Callable[[str, float], bool] | None = None,
+) -> tuple[str, ...] | None:
+    """If a direct github.com git-clone/download-gram step fails, build a fallback command via a working mirror."""
+    if st.kind == "git-clone" and len(st.command) >= 2:
+        orig_url = st.command[-2]
+        if orig_url.startswith("https://github.com/"):
+            best, _ = probe_best_mirror(
+                test_url=f"{orig_url}/info/refs?service=git-upload-pack" if orig_url.endswith(".git") else orig_url,
+                candidates=[c for c in DEFAULT_MIRROR_CANDIDATES if c],
+                probe_fn=probe_fn,
+            )
+            if best:
+                return (*st.command[:-2], resolve_git_url(orig_url, mirror=best), st.command[-1])
+    elif st.kind == "download-gram" and len(st.command) >= 2:
+        orig_url = st.command[-1]
+        if orig_url.startswith("https://github.com/"):
+            best, _ = probe_best_mirror(
+                test_url=orig_url,
+                candidates=[c for c in DEFAULT_MIRROR_CANDIDATES if c],
+                probe_fn=probe_fn,
+            )
+            if best:
+                return (*st.command[:-1], resolve_git_url(orig_url, mirror=best))
+    return None
+
+
 def execute_setup_plan(
     preset: SetupPreset,
     steps: list[SetupStep],
     home_dir: Path | None = None,
     *,
     create_step_backups: bool = True,
+    auto_mirror_fallback: bool = True,
+    probe_fn: Callable[[str, float], bool] | None = None,
 ) -> None:
     """Execute setup steps safely, backing up any existing Rime dir before replacing."""
     home = home_dir or Path.home()
@@ -418,5 +529,13 @@ def execute_setup_plan(
             Path(st.command[-1]).mkdir(parents=True, exist_ok=True)
 
         proc = subprocess.run(list(st.command), check=False)
+        if proc.returncode != 0 and auto_mirror_fallback and st.kind in {"git-clone", "download-gram"}:
+            retry_cmd = _fallback_mirror_command(st, probe_fn=probe_fn)
+            if retry_cmd is not None:
+                if st.kind == "git-clone":
+                    dest = Path(retry_cmd[-1])
+                    if dest.exists():
+                        shutil.rmtree(dest, ignore_errors=True)
+                proc = subprocess.run(list(retry_cmd), check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"Setup step failed (exit {proc.returncode}): {' '.join(st.command)}")

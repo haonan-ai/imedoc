@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
+from .desktop_entry import install_user_desktop_entry, remove_user_desktop_entry
 from .doctor import (
     render_doctor_html,
     render_doctor_markdown,
@@ -147,7 +148,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_set.add_argument(
         "--mirror",
         default=None,
-        help="Optional GitHub mirror prefix for upstream Rime dicts (e.g. https://ghfast.top).",
+        help="GitHub mirror prefix for upstream Rime dicts (use 'auto' to auto-probe fastest mirror, or e.g. https://gh-proxy.com).",
     )
     p_set.add_argument("--optional", action="store_true", help="Include optional theme packages.")
     p_set.add_argument(
@@ -181,10 +182,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
 
     # ui
-    p_ui = sub.add_parser("ui", help="Launch zero-dependency local Web UI (127.0.0.1) for diagnostics, setup builder, fix, tune & restore.")
+    p_ui = sub.add_parser("ui", help="Launch zero-dependency local Web UI (127.0.0.1) for diagnostics, setup builder, fix, tune, sandbox & restore.")
     p_ui.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="UI initial language (en|zh).")
     p_ui.add_argument("--port", type=int, default=0, help="Local port on 127.0.0.1 (0 picks an available port automatically).")
     p_ui.add_argument("--no-open", action="store_true", help="Do not auto-open the system web browser.")
+
+    # desktop-entry
+    p_de = sub.add_parser("desktop-entry", help="Install or remove the XDG App Menu shortcut ('imedoc 输入法医生') for launching `imedoc ui`.")
+    _add_lang(p_de)
+    p_de.add_argument("--remove", action="store_true", help="Remove the user-local desktop launcher and icon.")
+    p_de.add_argument("--exec", dest="exec_cmd", default=None, help="Explicit Exec command for the .desktop launcher.")
 
     # update
     p_upd = sub.add_parser("update", help="Safely update upstream Rime dictionary while preserving user customizations.")
@@ -529,6 +536,27 @@ def cmd_ui(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     )
 
 
+def cmd_desktop_entry(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    if args.remove:
+        removed = remove_user_desktop_entry(home_dir=probe.home_dir)
+        if not removed:
+            print("未检测到用户态桌面快捷方式。" if lang == "zh" else "No user-local desktop entry found.")
+            return 0
+        print("已移除桌面菜单快捷方式：" if lang == "zh" else "Removed desktop entry:")
+        for p in removed:
+            print(f"  - {p}")
+        return 0
+    desktop_path, icon_path = install_user_desktop_entry(
+        home_dir=probe.home_dir,
+        exec_cmd=args.exec_cmd,
+    )
+    if lang == "zh":
+        print(f"已安装桌面菜单入口（可在应用菜单搜索「imedoc 输入法医生」一键打开）：\n  - {desktop_path}\n  - {icon_path}")
+    else:
+        print(f"Installed desktop application launcher:\n  - {desktop_path}\n  - {icon_path}")
+    return 0
+
+
 def cmd_presets(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     rec_id, rec_en, rec_zh = recommend_preset(snap)
@@ -700,7 +728,12 @@ def cmd_self_update(args: argparse.Namespace, lang: str, probe: SystemProbe) -> 
 
 def cmd_uninstall(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     home = probe.home_dir
-    targets = [home / ".local/bin/imedoc", home / ".local/share/imedoc"]
+    targets = [
+        home / ".local/bin/imedoc",
+        home / ".local/share/imedoc",
+        home / ".local/share/applications/imedoc.desktop",
+        home / ".local/share/icons/hicolor/scalable/apps/imedoc.svg",
+    ]
     if not args.keep_backups:
         targets.append(home / ".local/state/imedoc")
     existing = [p for p in targets if p.exists()]
@@ -745,6 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         "setup": cmd_setup,
         "tune": cmd_tune,
         "ui": cmd_ui,
+        "desktop-entry": cmd_desktop_entry,
         "update": cmd_update,
         "self-update": cmd_self_update,
         "uninstall": cmd_uninstall,

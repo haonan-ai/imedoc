@@ -31,21 +31,20 @@ Modern open-source Chinese/Japanese/Korean (CJK) input engines on Linux (`Fcitx5
 
 > Requires **Python 3.10+** (pre-installed on Ubuntu 22.04 / 24.04 / 26.04, Debian 12+, CachyOS, Arch Linux, and Fedora Workstation; zero external pip packages needed).
 
-### 1. Install
+### 1. Install (Desktop App Menu Icon + CLI)
 ```bash
-# Option A: Run instantly via uvx or install from PyPI via pipx / uv
+# Option A (Ubuntu / Debian beginners): Install the Release .deb — adds 'imedoc IME Doctor' to your App Menu!
+sudo apt install ./imedoc_<version>_all.deb
+
+# Option B (Zero-pip user-local installer, auto-falls back to China mirrors & adds App Menu icon):
+curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
+
+# Option C (Python / uvx developers): Run instantly or install via pipx / uv
+uvx imedoc ui                  # Opens local Web UI workbench (127.0.0.1)
 uvx imedoc doctor
 pipx install imedoc            # or: uv tool install imedoc
-
-# Option B: Zero-pip user-local installer (bypasses Ubuntu 24.04+ PEP 668 without pipx)
-curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 ```
-Or install from a release `.deb` / standalone `.pyz` zipapp:
-```bash
-sudo apt install ./imedoc_<version>_all.deb
-# or run directly from source without installing:
-PYTHONPATH=src python3 -m imedoc doctor
-```
+You can also run directly from source without installing (`PYTHONPATH=src python3 -m imedoc doctor`) or pin the App Menu shortcut anytime with `imedoc desktop-entry`.
 
 ### 2. Diagnose your current system (read-only)
 ```bash
@@ -55,7 +54,8 @@ imedoc doctor
 ### 3. One-command setup (zero manual clicking, auto-fixes apps, lossless rollback)
 ```bash
 # Installs packages + upstream dict + pre-compiles Rime + writes fcitx5/GNOME config + fixes desktop apps
-imedoc setup
+# Add `--mirror auto` in China to auto-probe direct GitHub vs fallback mirrors
+imedoc setup --mirror auto
 
 # Composable stack: pick framework + engine + Rime dict (rime-ice / wanxiang / rime-frost) + Full/Double Pinyin
 imedoc setup --framework fcitx5 --engine rime --dict rime-frost --schema flypy
