@@ -2,6 +2,15 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.34.0] - 2027-01-02
+
+### Changed
+- **Complete `imedoc ui` v2 Visual & UX Redesign (Libadwaita + Linear + LocalSend Grade, Still Zero Dependencies)**:
+  - Replaced the crowded 6-tab developer-console layout with a clean **left-sidebar navigation + centered single-column workspace** (`概览与体检` / `外观与习惯` / `词库与短语` / `应用兼容` / `安装与迁移` + `打字测试` & `进阶排障`), responsive on narrow screens.
+  - Added **auto/manual Light & Dark mode**, progressive disclosure (plain-language issue titles up front; rule IDs, paths, diffs & CLI commands tucked into expandable technical drawers), **click-to-apply Fcitx5 theme gallery** with live floating candidate stage and `使用中` active badge, **instant-apply typing habits** (boxed list rows, native toggle switches, segmented controls, fuzzy pinyin chips), **LocalSend-style drag-and-drop upload zones** for `.scel`/`.bdict`/`.qpyd`/`.txt` dicts and `.tar.gz` bundles, and **global bottom-right Toast notifications with inline one-click「撤销 (Undo)」** wired directly to SHA-256 rollback snapshots.
+  - Added `POST /api/dict/sync` (lock-safe Rime frequency sync) and `POST /api/dict/export` (one-click personal dictionary download), plus `font` support in `/api/tune/apply`.
+  - Refactored the 1,988-line monolithic `webui.py` into clean modular assets under `src/imedoc/ui_assets/` (`index.html`, `styles.css`, `app.js`) loaded via `importlib.resources` (100% compatible with wheel, sdist, `.deb`, `.pyz`, and `install.sh`).
+
 ## [0.33.0] - 2027-01-02
 
 ### Added

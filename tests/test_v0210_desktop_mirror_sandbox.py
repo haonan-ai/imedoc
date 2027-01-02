@@ -193,10 +193,10 @@ class TestWebUISandboxAndEndpoints(unittest.TestCase):
                 base = f"http://127.0.0.1:{port}"
                 with urllib.request.urlopen(f"{base}/", timeout=5) as resp:
                     html = resp.read().decode("utf-8")
-                    self.assertIn("打字验真沙盒", html)
+                    self.assertIn("即时中文打字测试", html)
                     self.assertIn("compositionupdate", html)
                     self.assertIn("data:image/svg+xml;base64,", html)
-                    self.assertIn("国内镜像自动测速", html)
+                    self.assertIn("测速国内镜像", html)
 
                 # POST /api/desktop-entry install & remove
                 req_inst = urllib.request.Request(
