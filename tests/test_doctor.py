@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from imedoc.doctor import render_doctor_report, run_diagnostics
+from imedoc.doctor import render_doctor_report, render_doctor_sarif, run_diagnostics
+from imedoc.models import Finding
 from tests.fixtures import (
     SAMPLE_CHROME_DESKTOP,
     SAMPLE_VSCODE_DESKTOP,
@@ -17,6 +18,50 @@ from tests.fixtures import (
 )
 
 
+class TestDoctorSarif(unittest.TestCase):
+
+    def test_sarif_structure_and_severity_mapping(self) -> None:
+        finding = Finding(
+            code="IME001",
+            severity="ERROR",
+            title_en="Test title",
+            title_zh="测试标题",
+            detail_en="Test detail",
+            detail_zh="测试详情",
+            suggestion_en="Test fix",
+            suggestion_zh="测试修复",
+        )
+
+        payload = json.loads(render_doctor_sarif([finding]))
+
+        self.assertEqual(payload["version"], "2.1.0")
+        self.assertIn("$schema", payload)
+
+        run = payload["runs"][0]
+        self.assertEqual(run["tool"]["driver"]["name"], "imedoc")
+
+        result = run["results"][0]
+        self.assertEqual(result["ruleId"], "IME001")
+        self.assertEqual(result["level"], "error")
+        self.assertEqual(result["properties"]["title"], "Test title")
+        self.assertEqual(result["properties"]["detail"], "Test detail")
+        self.assertEqual(result["properties"]["fix_hint"], "Test fix")
+
+    def test_sarif_redacts_home_directory(self) -> None:
+        home = str(Path.home())
+        finding = Finding(
+            code="IME002",
+            severity="WARN",
+            title_en="Home path test",
+            title_zh="路径测试",
+            detail_en=f"Example path: {home}/.config",
+            detail_zh=f"示例路径：{home}/.config",
+        )
+
+        output = render_doctor_sarif([finding])
+
+        self.assertNotIn(home, output)
+        self.assertIn("~/.config", output)
 class TestDoctorRules(unittest.TestCase):
     def test_default_ubuntu_2404_with_residual_fcitx4_and_apps(self) -> None:
         with tempfile.TemporaryDirectory() as td:
