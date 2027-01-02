@@ -376,7 +376,9 @@ def import_bundle(
                     timeout=30,
                     check=False,
                 )
-        if touched_fcitx5 and home == Path.home().resolve() and shutil.which("fcitx5-remote"):
-            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=5, check=False)
+        if touched_fcitx5 or any("/fcitx5/" in p.as_posix() for p in written):
+            from .fixer import reload_fcitx5_live
+
+            reload_fcitx5_live(home, paths=written, deploy_rime=bool(rime_dirs))
 
     return backup_id, written

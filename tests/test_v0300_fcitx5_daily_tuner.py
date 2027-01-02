@@ -30,7 +30,7 @@ class TestFcitx5DailyDriverTuner(unittest.TestCase):
         rc = patch_fcitx5_rime_conf("InputState=Program\n", preedit_mode="none")
         self.assertIn("InputState=Program", rc)
         self.assertIn("PreeditMode=Do not show", rc)
-        self.assertIn("PreeditCursorPositionAtBeginning=True", rc)
+        self.assertIn("PreeditCursorPositionAtBeginning=False", rc)
 
         # pinyin.conf preserves existing [Fuzzy] and custom keys when updating top-level + [Fuzzy]
         py_orig = "SpellEnabled=True\n\n[Fuzzy]\nVE_UE=True\n"

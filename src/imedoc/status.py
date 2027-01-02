@@ -96,7 +96,10 @@ def _parse_flat_ini(path: Path) -> dict[str, str]:
             break
         if "=" in s:
             k, v = s.split("=", 1)
-            out[k.strip()] = v.strip()
+            val = v.strip()
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            out[k.strip()] = val
     return out
 
 

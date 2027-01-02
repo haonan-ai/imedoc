@@ -2,6 +2,16 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.37.1] - 2027-01-02
+
+### Fixed
+- **Live Fcitx5 Addon Config Hot-Reload & Rime In-Memory Deploy (`fixer.py`, `backup.py`, `bundle.py`, `setup_flow.py`)**:
+  - Previously, calling only `fcitx5-remote -r` (`ReloadConfig`) only reloaded `~/.config/fcitx5/config` and silently ignored changes to `~/.config/fcitx5/conf/{rime,classicui,pinyin,punctuation,cloudpinyin}.conf` and freshly built Rime schemas until the user restarted Fcitx5 or logged out.
+  - Added `reload_fcitx5_live()` calling D-Bus `org.fcitx.Fcitx.Controller1.ReloadAddonConfig` for every touched addon (themes/layout/font/preedit/punctuation/cloudpinyin) plus `SetConfig("fcitx://config/addon/rime/deploy")` for instant zero-restart Rime reload across `fix`, `tune`, `theme`, `restore`/Undo, and `bundle import`.
+- **Unpin Inline Preedit Vertical Caret (`tuner.py`, `status.py`)**:
+  - Changed `PreeditCursorPositionAtBeginning` from `True` to `False` in `patch_fcitx5_rime_conf` & `patch_fcitx5_pinyin_conf` so even users who explicitly choose inline `Composing text` preedit no longer have their vertical cursor `|` frozen at index 0 while pressing `←`/`→`.
+  - Updated `_parse_flat_ini` in `status.py` to unquote `fcitx5-configtool` values such as `PreeditMode="Do not show"`.
+
 ## [0.37.0] - 2027-01-02
 
 ### Added

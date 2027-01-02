@@ -13,7 +13,7 @@ from pathlib import Path
 
 from imedoc.backup import restore_backup
 from imedoc.doctor import run_diagnostics
-from imedoc.fixer import apply_fixes, plan_fixes
+from imedoc.fixer import apply_fixes, infer_fcitx5_addons_from_paths, plan_fixes
 from imedoc.models import PackageStatus, SystemSnapshot
 from imedoc.probe import SystemProbe
 from imedoc.status import read_current_settings
@@ -187,6 +187,14 @@ class TestV0370RimeCursorNavAndPreedit(unittest.TestCase):
             settings = read_current_settings(snap)
             self.assertEqual(settings["cursor_nav"], "char")
             self.assertEqual(settings["preedit_mode"], "none")
+            self.assertIn(
+                "PreeditCursorPositionAtBeginning=False",
+                (home / ".config/fcitx5/conf/rime.conf").read_text(encoding="utf-8"),
+            )
+
+            # Quoted PreeditMode saved by fcitx5-configtool also reads back cleanly
+            (home / ".config/fcitx5/conf/rime.conf").write_text('PreeditMode="Do not show"\n', encoding="utf-8")
+            self.assertEqual(read_current_settings(snap)["preedit_mode"], "none")
 
             # Respect explicit user PreeditMode=Composing text (IME037 stays silent)
             (home / ".config/fcitx5/conf/rime.conf").write_text("PreeditMode=Composing text\n", encoding="utf-8")
@@ -242,6 +250,20 @@ class TestV0370RimeCursorNavAndPreedit(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_infer_fcitx5_addons_and_live_deploy_targets(self) -> None:
+        home = Path("/home/demo")
+        addons, deploy = infer_fcitx5_addons_from_paths(
+            [
+                home / ".config/fcitx5/conf/rime.conf",
+                home / ".config/fcitx5/conf/classicui.conf",
+                home / ".config/fcitx5/conf/punctuation.conf",
+                home / ".local/share/fcitx5/themes/imedoc-wechat-light/theme.conf",
+                home / ".local/share/fcitx5/rime/rime_ice.custom.yaml",
+            ]
+        )
+        self.assertEqual(addons, {"rime", "classicui", "punctuation"})
+        self.assertTrue(deploy)
 
     def test_cli_tune_cursor_nav_dry_run(self) -> None:
         with tempfile.TemporaryDirectory() as td:

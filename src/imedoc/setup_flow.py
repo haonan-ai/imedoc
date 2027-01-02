@@ -564,9 +564,8 @@ def redeploy_rime_if_available(framework: str, home_dir: Path, *, timeout: float
         is_real_home = home_dir.resolve() == Path.home().resolve()
     except OSError:
         is_real_home = False
-    if is_real_home and fw == "fcitx5" and shutil.which("fcitx5-remote"):
-        try:
-            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
-        except (OSError, subprocess.SubprocessError):
-            pass
+    if is_real_home and fw == "fcitx5":
+        from .fixer import reload_fcitx5_live
+
+        reload_fcitx5_live(home_dir, deploy_rime=True)
     return deployed

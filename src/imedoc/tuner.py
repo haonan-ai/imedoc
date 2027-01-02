@@ -733,7 +733,7 @@ def patch_fcitx5_rime_conf(existing: str | None, *, preedit_mode: str) -> str:
         existing,
         {
             "PreeditMode": mode_map[preedit_mode],
-            "PreeditCursorPositionAtBeginning": "True",
+            "PreeditCursorPositionAtBeginning": "False",
         },
     )
 
@@ -762,7 +762,7 @@ def patch_fcitx5_pinyin_conf(
         if preedit_mode not in mode_map:
             raise ValueError(f"Unsupported preedit mode '{preedit_mode}'. Choose from: {', '.join(PREEDIT_MODE_CHOICES)}")
         top_updates["PreeditMode"] = mode_map[preedit_mode]
-        top_updates["PreeditCursorPositionAtBeginning"] = "True"
+        top_updates["PreeditCursorPositionAtBeginning"] = "False"
     if cloud_pinyin_enabled is not None:
         top_updates["CloudPinyinEnabled"] = "True" if cloud_pinyin_enabled else "False"
 

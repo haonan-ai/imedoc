@@ -553,6 +553,101 @@ def format_diff_preview(actions: list[FileFixAction], lang: str = "en") -> str:
     return "\n".join(blocks).rstrip("\n")
 
 
+def infer_fcitx5_addons_from_paths(paths: list[Path]) -> tuple[set[str], bool]:
+    """Infer Fcitx5 addon names needing ReloadAddonConfig and whether Rime needs live deploy."""
+    addons: set[str] = set()
+    deploy_rime = False
+    for p in paths:
+        s = p.as_posix()
+        if "/fcitx5/conf/" in s and p.suffix == ".conf":
+            addons.add(p.stem)
+        elif "/fcitx5/themes/" in s:
+            addons.add("classicui")
+        elif "/fcitx5/pinyin/" in s:
+            addons.add("pinyin")
+        elif "/fcitx5/rime/" in s:
+            deploy_rime = True
+    return addons, deploy_rime
+
+
+def reload_fcitx5_live(
+    home_dir: Path,
+    *,
+    paths: list[Path] | None = None,
+    addons: set[str] | None = None,
+    deploy_rime: bool = False,
+) -> None:
+    """Hot-reload Fcitx5 global config, touched addon configs, and live Rime engine (real $HOME only)."""
+    try:
+        if home_dir.resolve() != Path.home().resolve():
+            return
+    except OSError:
+        return
+
+    target_addons: set[str] = set(addons or ())
+    need_deploy = deploy_rime
+    if paths:
+        inferred_addons, inferred_deploy = infer_fcitx5_addons_from_paths(paths)
+        target_addons |= inferred_addons
+        need_deploy = need_deploy or inferred_deploy
+
+    if shutil.which("fcitx5-remote"):
+        try:
+            subprocess.run(
+                ["fcitx5-remote", "-r"],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    if shutil.which("gdbus"):
+        for addon in sorted(target_addons):
+            try:
+                subprocess.run(
+                    [
+                        "gdbus",
+                        "call",
+                        "--session",
+                        "--dest",
+                        "org.fcitx.Fcitx5",
+                        "--object-path",
+                        "/controller",
+                        "--method",
+                        "org.fcitx.Fcitx.Controller1.ReloadAddonConfig",
+                        addon,
+                    ],
+                    capture_output=True,
+                    timeout=3,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if need_deploy:
+            try:
+                subprocess.run(
+                    [
+                        "gdbus",
+                        "call",
+                        "--session",
+                        "--dest",
+                        "org.fcitx.Fcitx5",
+                        "--object-path",
+                        "/controller",
+                        "--method",
+                        "org.fcitx.Fcitx.Controller1.SetConfig",
+                        "fcitx://config/addon/rime/deploy",
+                        "<''>",
+                    ],
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+
 def apply_fixes(
     actions: list[FileFixAction],
     home_dir: Path | None = None,
@@ -622,16 +717,8 @@ def apply_fixes(
         except OSError:
             pass
 
-    if refresh_desktop_db and touched_fcitx5 and home.resolve() == Path.home().resolve():
-        try:
-            subprocess.run(
-                ["fcitx5-remote", "-r"],
-                capture_output=True,
-                timeout=5,
-                check=False,
-            )
-        except OSError:
-            pass
+    if refresh_desktop_db and (touched_fcitx5 or any("/fcitx5/" in p.as_posix() for p in written)):
+        reload_fcitx5_live(home, paths=written, deploy_rime=bool(touched_rime_dirs))
 
     if refresh_desktop_db and touched_daemon and home.resolve() == Path.home().resolve() and shutil.which("systemctl"):
         for scmd in (

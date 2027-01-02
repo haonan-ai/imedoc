@@ -162,13 +162,10 @@ def _reload_runtime_after_restore(restored_files: list[Path], home_dir: Path | N
                 )
 
     touched_systemd = any("systemd/user/" in p.as_posix() for p in restored_files)
-    if touched_fcitx5 and home.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
-        subprocess.run(
-            ["fcitx5-remote", "-r"],
-            capture_output=True,
-            timeout=5,
-            check=False,
-        )
+    if touched_fcitx5 or any("/fcitx5/" in p.as_posix() for p in restored_files):
+        from .fixer import reload_fcitx5_live
+
+        reload_fcitx5_live(home, paths=restored_files, deploy_rime=bool(rime_dirs))
     if touched_systemd and home.resolve() == Path.home().resolve() and shutil.which("systemctl"):
         subprocess.run(
             ["systemctl", "--user", "daemon-reload"],
