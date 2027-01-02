@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.22.0] - 2027-01-02
+
+### Added
+- **Lossless Windows-to-Linux Dictionary Importer (`imedoc import-dict`)**: Pure-stdlib binary parser for Sogou `.scel` cell dictionaries (UTF-16LE metadata, pinyin table, and word frequency decoding) plus Sogou/Baidu/QQ/WeChat text exports (UTF-8/UTF-16/GB18030) and Rime `.dict.yaml`. Automatically deduplicates and wires imported dictionaries via a conflict-free `imedoc_merged.dict.yaml` wrapper (preserving upstream `rime-ice`/`wanxiang`/`rime-frost` Git updates) or `custom_phrase.txt`, with SHA-256 rollback and automatic Rime redeployment.
+- **Built-in Minimal Fcitx5 ClassicUI Themes (`imedoc theme`)**: Ships 4 original MIT-licensed, HiDPI-aware (`ScaleWithDPI=True`) themes (`wechat-light`, `wechat-dark`, `macos-light`, `nord-dark`) with 1-click CLI and live visual candidate-box preview cards inside `imedoc ui` plus SHA-256 rollback.
+- **Portable Cross-Machine Config Bundles (`imedoc bundle export|inspect|import`)**: Packages user-owned Fcitx5 configs, custom themes, Rime `*.custom.yaml` / `imedoc_*.dict.yaml` / `custom_phrase.txt`, and IME `.desktop` overrides into a SHA-256 manifest-verified `.tar.gz` archive with path-traversal/symlink rejection and pre-import rollback snapshot.
+- **`imedoc ui` Themes & Dict Migration Tab**: Added live visual Fcitx5 candidate-box theme gallery + drag/select `.scel`/text offline dictionary importer directly in the local Web UI.
+
 ## [0.21.0] - 2027-01-02
 
 ### Added

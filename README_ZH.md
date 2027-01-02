@@ -69,6 +69,16 @@ imedoc setup --schema flypy --with-grammar
 # 可选：调优 HiDPI 字体、横/竖排候选框、每页候选词数、切换快捷键（避开 VS Code Ctrl+Space 冲突）
 imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space
 
+# 一键换上极简高颜值 Fcitx5 皮肤（内置 wechat-light / wechat-dark / macos-light / nord-dark）
+imedoc theme wechat-light --layout horizontal
+
+# 一键无损迁移搜狗 .scel 细胞词库或搜狗/百度/QQ/微信文本词库至 Rime（不破坏上游词库 Git 更新）
+imedoc import-dict ./sogou_terms.scel
+
+# 换电脑/重装系统一键打包与恢复个人输入法配置、词库、皮肤与应用修复（含 SHA-256 校验与回滚）
+imedoc bundle export my-ime-backup.tar.gz
+imedoc bundle import my-ime-backup.tar.gz
+
 # 日后随时一键更新上游词库（自动保护自定义词库与配置）
 imedoc update
 

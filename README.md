@@ -69,6 +69,16 @@ imedoc setup --schema flypy --with-grammar
 # Optional: Tune HiDPI font, horizontal/vertical layout, candidates per page, or Super+Space hotkey
 imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space
 
+# Apply a clean minimal Fcitx5 theme (wechat-light / wechat-dark / macos-light / nord-dark)
+imedoc theme wechat-light --layout horizontal
+
+# Import Sogou (.scel) or Baidu/QQ/WeChat text dictionaries losslessly into Rime
+imedoc import-dict ./sogou_terms.scel
+
+# Export & restore your personal IME setup across machines (SHA-256 verified)
+imedoc bundle export my-ime-backup.tar.gz
+imedoc bundle import my-ime-backup.tar.gz
+
 # Keep Rime dictionary up to date later (preserves your custom phrases & settings)
 imedoc update
 

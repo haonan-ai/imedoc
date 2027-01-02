@@ -11,7 +11,9 @@ from pathlib import Path
 
 from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
+from .bundle import export_bundle, import_bundle, inspect_bundle
 from .desktop_entry import install_user_desktop_entry, remove_user_desktop_entry
+from .dict_import import load_dictionary_file, plan_dict_import
 from .doctor import (
     render_doctor_html,
     render_doctor_markdown,
@@ -24,6 +26,7 @@ from .i18n import detect_lang, t
 from .presets import ENGINES, FRAMEWORKS, PRESETS, RIME_DICT_ALIASES, recommend_preset
 from .probe import SystemProbe
 from .setup_flow import build_setup_plan, execute_setup_plan, render_setup_plan, rime_user_dir
+from .themes import THEMES, plan_theme_actions
 from .tuner import (
     ALL_SCHEMA_CHOICES,
     HOTKEY_MAP,
@@ -192,6 +195,41 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_lang(p_de)
     p_de.add_argument("--remove", action="store_true", help="Remove the user-local desktop launcher and icon.")
     p_de.add_argument("--exec", dest="exec_cmd", default=None, help="Explicit Exec command for the .desktop launcher.")
+
+    # import-dict
+    p_imp = sub.add_parser("import-dict", help="Losslessly import Sogou (.scel) or Sogou/Baidu/QQ/WeChat text dictionaries into Rime.")
+    _add_lang(p_imp)
+    p_imp.add_argument("file", type=Path, help="Path to .scel binary cell dict or UTF-8/GB18030 text dictionary.")
+    p_imp.add_argument("--name", default=None, help="Optional Rime table slug (auto-derived from dict metadata/filename).")
+    p_imp.add_argument("--mode", choices=("dict", "custom-phrase"), default="dict", help="Import as full Rime .dict.yaml (default) or custom_phrase.txt.")
+    p_imp.add_argument("--framework", choices=("fcitx5", "ibus"), default=None, help="Target Rime framework (auto-detected if omitted).")
+    p_imp.add_argument("--dry-run", action="store_true", help="Preview parsed entries and diff without modifying files.")
+
+    # theme
+    p_th = sub.add_parser("theme", help="List or apply built-in minimal Fcitx5 ClassicUI themes (wechat-light/dark, macos-light, nord-dark).")
+    _add_lang(p_th)
+    p_th.add_argument("theme_id", nargs="?", default=None, help="Theme ID to apply (omit or pass --list to list built-in themes).")
+    p_th.add_argument("--list", action="store_true", help="List built-in minimal Fcitx5 themes.")
+    p_th.add_argument("--font", default=None, help='Override theme font, e.g. "Noto Sans CJK SC 13".')
+    p_th.add_argument("--layout", choices=("horizontal", "vertical"), default=None, help="Candidate list direction.")
+    p_th.add_argument("--no-hidpi", dest="hidpi", action="store_false", default=True, help="Disable PerScreenDPI=True.")
+    p_th.add_argument("--dry-run", action="store_true", help="Preview diff without modifying files.")
+    p_th.add_argument("--json", action="store_true", help="Output built-in themes list as JSON.")
+
+    # bundle
+    p_bun = sub.add_parser("bundle", help="Export, inspect, or import a SHA-256 verified cross-machine IME configuration bundle (.tar.gz).")
+    _add_lang(p_bun)
+    bun_sub = p_bun.add_subparsers(dest="bundle_action", required=True)
+    p_bexp = bun_sub.add_parser("export", help="Export personal Fcitx5/Rime configs, themes, custom dicts & app fixes to .tar.gz.")
+    _add_lang(p_bexp)
+    p_bexp.add_argument("archive", type=Path, help="Destination .tar.gz archive path.")
+    p_binsp = bun_sub.add_parser("inspect", help="Verify SHA-256 integrity and list files inside a bundle archive.")
+    _add_lang(p_binsp)
+    p_binsp.add_argument("archive", type=Path, help="Bundle .tar.gz archive path.")
+    p_bimp = bun_sub.add_parser("import", help="Verify SHA-256 and restore a bundle archive (with automatic backup rollback).")
+    _add_lang(p_bimp)
+    p_bimp.add_argument("archive", type=Path, help="Bundle .tar.gz archive path.")
+    p_bimp.add_argument("--dry-run", action="store_true", help="Verify archive and list target paths without writing files.")
 
     # update
     p_upd = sub.add_parser("update", help="Safely update upstream Rime dictionary while preserving user customizations.")
@@ -557,6 +595,157 @@ def cmd_desktop_entry(args: argparse.Namespace, lang: str, probe: SystemProbe) -
     return 0
 
 
+def cmd_import_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    try:
+        parsed = load_dictionary_file(args.file)
+        slug, actions = plan_dict_import(
+            snap,
+            parsed,
+            table_name=args.name,
+            mode=args.mode,
+            framework=args.framework,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if lang == "zh":
+        print(
+            f"解析成功：{parsed.name}（格式：{parsed.source_format}，去重词条：{len(parsed.entries)} 条，目标表：{slug}）"
+        )
+    else:
+        print(
+            f"Parsed: {parsed.name} (format={parsed.source_format}, entries={len(parsed.entries)}, table={slug})"
+        )
+    sample = ", ".join(f"{e.word}({e.pinyin or '-'})" for e in parsed.entries[:5])
+    if sample:
+        print(("示例词条：" if lang == "zh" else "Sample entries: ") + sample)
+
+    if not actions:
+        print(t("no_fixes_needed", lang))
+        return 0
+
+    if args.dry_run:
+        for a in actions:
+            print(f"  - {a.description_zh if lang == 'zh' else a.description_en} -> {a.target_path}")
+        print("\n" + t("dry_run_notice", lang))
+        return 0
+
+    backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir, tag="import-dict")
+    print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
+    print(t("fixes_applied", lang, count=len(written)))
+    print(t("restore_hint", lang, backup_id=backup_id))
+
+    fw = args.framework or (snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5")
+    if shutil.which("rime_deployer"):
+        rdir = rime_user_dir(fw, snap.home_dir)
+        bdir = rdir / "build"
+        bdir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)], check=False)
+    if shutil.which("fcitx5-remote"):
+        subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+    return 0
+
+
+def cmd_theme(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    if args.list or not args.theme_id:
+        if args.json:
+            print(json.dumps([p.to_dict() for p in THEMES.values()], indent=2, ensure_ascii=False))
+            return 0
+        print("内置 Fcitx5 极简高颜值主题：" if lang == "zh" else "Built-in minimal Fcitx5 ClassicUI themes:")
+        for p in THEMES.values():
+            title = p.name_zh if lang == "zh" else p.name_en
+            desc = p.description_zh if lang == "zh" else p.description_en
+            print(f"  {p.theme_id:<14} | {title} — {desc}")
+        print(
+            "\n使用示例：imedoc theme wechat-light --layout horizontal"
+            if lang == "zh"
+            else "\nExample: imedoc theme wechat-light --layout horizontal"
+        )
+        return 0
+
+    snap = probe.collect()
+    try:
+        preset, actions = plan_theme_actions(
+            snap,
+            args.theme_id,
+            font=args.font,
+            layout=args.layout,
+            per_screen_dpi=args.hidpi,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if not actions:
+        print(t("no_fixes_needed", lang))
+        return 0
+
+    print(format_diff_preview(actions, lang=lang))
+    if args.dry_run:
+        print("\n" + t("dry_run_notice", lang))
+        return 0
+
+    backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir, tag="theme")
+    if shutil.which("fcitx5-remote"):
+        subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+    print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
+    print(t("fixes_applied", lang, count=len(written)))
+    print(
+        f"已切换 Fcitx5 皮肤为：{preset.name_zh} ({preset.fcitx5_theme_name})"
+        if lang == "zh"
+        else f"Applied Fcitx5 theme: {preset.name_en} ({preset.fcitx5_theme_name})"
+    )
+    print(t("restore_hint", lang, backup_id=backup_id))
+    return 0
+
+
+def cmd_bundle(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    action = args.bundle_action
+    try:
+        if action == "export":
+            out_path, entries = export_bundle(args.archive, home_dir=probe.home_dir)
+            total_kb = sum(e.size for e in entries) / 1024.0
+            if lang == "zh":
+                print(f"已导出跨机输入法配置包：{out_path}（{len(entries)} 个文件，{total_kb:.1f} KB，含 SHA-256 校验清单）")
+            else:
+                print(f"Exported IME bundle: {out_path} ({len(entries)} file(s), {total_kb:.1f} KB, SHA-256 verified)")
+            for e in entries:
+                print(f"  - {e.relpath}")
+            return 0
+
+        if action == "inspect":
+            manifest, verified = inspect_bundle(args.archive)
+            print(
+                f"校验通过（SHA-256 全匹配）：imedoc v{manifest.get('imedoc_version')} · {len(verified)} 个文件 · 创建于 {manifest.get('created_at')}"
+                if lang == "zh"
+                else f"Bundle SHA-256 verified: imedoc v{manifest.get('imedoc_version')} | {len(verified)} file(s) | created {manifest.get('created_at')}"
+            )
+            for rel in sorted(verified):
+                print(f"  - {rel}")
+            return 0
+
+        if action == "import":
+            backup_id, paths = import_bundle(args.archive, home_dir=probe.home_dir, dry_run=args.dry_run)
+            if args.dry_run:
+                print("校验通过，将写入以下路径：" if lang == "zh" else "Verified bundle; would write:")
+                for p in paths:
+                    print(f"  - {p}")
+                print("\n" + t("dry_run_notice", lang))
+                return 0
+            print(
+                f"已无损导入 {len(paths)} 个配置文件（原机备份快照：{backup_id}，可随时 `imedoc restore {backup_id}` 回滚）"
+                if lang == "zh"
+                else f"Imported {len(paths)} file(s) safely (pre-import backup: {backup_id}; undo via `imedoc restore {backup_id}`)"
+            )
+            return 0
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_presets(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     rec_id, rec_en, rec_zh = recommend_preset(snap)
@@ -779,6 +968,9 @@ def main(argv: list[str] | None = None) -> int:
         "tune": cmd_tune,
         "ui": cmd_ui,
         "desktop-entry": cmd_desktop_entry,
+        "import-dict": cmd_import_dict,
+        "theme": cmd_theme,
+        "bundle": cmd_bundle,
         "update": cmd_update,
         "self-update": cmd_self_update,
         "uninstall": cmd_uninstall,

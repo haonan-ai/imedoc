@@ -22,11 +22,13 @@ from .desktop_entry import (
     is_desktop_entry_installed,
     remove_user_desktop_entry,
 )
+from .dict_import import parse_scel_bytes, parse_text_dict, plan_dict_import
 from .doctor import render_doctor_html, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .presets import recommend_preset
 from .probe import SystemProbe
 from .setup_flow import build_setup_plan, probe_best_mirror, render_setup_plan, rime_user_dir
+from .themes import THEMES, plan_theme_actions
 from .tuner import (
     apply_gnome_input_sources,
     plan_ibus_gsettings_tune,
@@ -143,6 +145,12 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
 .pill {{ display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--card2); border:1px solid var(--border); }}
 .pill.ok {{ border-color:var(--ok); color:var(--ok); }}
 .pill.warn {{ border-color:var(--warn); color:var(--warn); }}
+.theme-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-top:10px; }}
+.theme-card {{ background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:8px; }}
+.ime-preview {{ border-radius:8px; padding:8px 10px; font-size:13px; border:1px solid transparent; }}
+.ime-preview .pre {{ font-size:12px; margin-bottom:4px; font-family:monospace; }}
+.ime-preview .cands {{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }}
+.ime-preview .cand-hi {{ padding:2px 8px; border-radius:5px; font-weight:600; }}
 </style>
 </head>
 <body>
@@ -162,6 +170,7 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
     <button class="tab active" data-tab="doctor" id="t-doctor">体检诊断</button>
     <button class="tab" data-tab="setup" id="t-setup">组合方案向导</button>
     <button class="tab" data-tab="fix" id="t-fix">一键修复 & 调优</button>
+    <button class="tab" data-tab="themes" id="t-themes">皮肤 & 词库迁移</button>
     <button class="tab" data-tab="sandbox" id="t-sandbox">打字验真沙盒</button>
     <button class="tab" data-tab="restore" id="t-restore">快照回滚</button>
   </nav>
@@ -294,6 +303,42 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
     </div>
   </section>
 
+  <section class="panel" id="panel-themes">
+    <div class="card">
+      <strong>Fcitx5 极简高颜值皮肤一键美化（带实时候选框效果预览与 SHA-256 回滚）</strong>
+      <p class="sub">解决 Linux 默认 Fcitx5 候选框丑且偏小的问题：纯原生 theme.conf（ScaleWithDPI=True），零版权风险，点一下即可切换，不满意随时到「快照回滚」一键还原。</p>
+      <div class="theme-grid" id="theme-grid"></div>
+      <div class="status" id="theme-status"></div>
+    </div>
+    <div class="card">
+      <strong>Windows 老用户词库无损迁移至 Rime（支持搜狗 `.scel` 细胞词库 / 搜狗·百度·QQ·微信文本词库）</strong>
+      <p class="sub">100% 本地离线二进制解析，不上传任何个人词库，自动去重并通过独立 `imedoc_merged.dict.yaml` 无冲突挂载（绝不破坏雾凇/万象 Git 更新）。</p>
+      <div class="row" style="margin-top:10px;">
+        <label><span>选择 `.scel` 或 `.txt` 词库文件</span>
+          <input id="dict-file" type="file" accept=".scel,.txt,.yaml">
+        </label>
+        <label><span>词库名（可选）</span>
+          <input id="dict-name" type="text" placeholder="如 sogou_dev">
+        </label>
+        <label><span>导入方式</span>
+          <select id="dict-mode">
+            <option value="dict">完整 Rime 词库（推荐：支持双拼与长句语法）</option>
+            <option value="custom-phrase">轻量 custom_phrase.txt 固顶短语</option>
+          </select>
+        </label>
+      </div>
+      <label style="width:100%;margin-bottom:10px;"><span>或直接粘贴文本词库行（例如 `'ni'hao 你好` 或 `你好\tni hao\t100`）</span>
+        <textarea id="dict-text" class="sandbox-area" style="min-height:84px;font-size:13px;" placeholder="'shu'ru'fa 输入法&#10;'wu'song'pin'yin 雾凇拼音"></textarea>
+      </label>
+      <div class="row">
+        <button class="btn sec" id="btn-dict-preview" type="button">解析预览词条</button>
+        <button class="btn" id="btn-dict-apply" type="button">一键导入到 Rime</button>
+      </div>
+      <div class="status" id="dict-status"></div>
+      <pre id="dict-preview"></pre>
+    </div>
+  </section>
+
   <section class="panel" id="panel-sandbox">
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
@@ -360,6 +405,7 @@ document.querySelectorAll(".tab").forEach(btn => {{
     btn.classList.add("active");
     document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
     if (btn.dataset.tab === "restore") loadBackups();
+    if (btn.dataset.tab === "themes") loadThemes();
   }});
 }});
 
@@ -588,9 +634,82 @@ async function loadBackups() {{
 }}
 document.getElementById("btn-bk-refresh").addEventListener("click", loadBackups);
 
+async function loadThemes() {{
+  const data = await api("/api/themes");
+  const grid = document.getElementById("theme-grid");
+  grid.innerHTML = (data.themes || []).map(t => {{
+    const p = t.palette;
+    return `
+      <div class="theme-card">
+        <div><strong>${{esc(LANG === "zh" ? t.name_zh : t.name_en)}}</strong> <span class="sub">(${{esc(t.theme_id)}})</span></div>
+        <div class="sub">${{esc(LANG === "zh" ? t.description_zh : t.description_en)}}</div>
+        <div class="ime-preview" style="background:${{esc(p.bg)}};border-color:${{esc(p.border)}};color:${{esc(p.text)}};">
+          <div class="pre" style="color:${{esc(p.preedit)}};">ni'hao</div>
+          <div class="cands">
+            <span class="cand-hi" style="background:${{esc(p.highlight_bg)}};color:${{esc(p.highlight_fg)}};">1. 你好</span>
+            <span>2. 拟好</span>
+            <span>3. 泥蒿</span>
+          </div>
+        </div>
+        <button class="btn" data-theme="${{esc(t.theme_id)}}" type="button">${{LANG === "zh" ? "一键应用此皮肤" : "Apply Theme"}}</button>
+      </div>
+    `;
+  }}).join("");
+  grid.querySelectorAll("button[data-theme]").forEach(btn => {{
+    btn.addEventListener("click", async () => {{
+      const st = document.getElementById("theme-status");
+      st.textContent = "...";
+      try {{
+        const res = await api("/api/theme/apply", "POST", {{ theme_id: btn.dataset.theme, layout: "horizontal" }});
+        st.textContent = res.message || "OK";
+      }} catch (e) {{
+        st.textContent = "Error: " + e.message;
+      }}
+    }});
+  }});
+}}
+
+async function readDictPayload(dryRun) {{
+  const fileInput = document.getElementById("dict-file");
+  const mode = document.getElementById("dict-mode").value;
+  const name = document.getElementById("dict-name").value.trim();
+  const payload = {{ mode, name, dry_run: dryRun }};
+  if (fileInput.files && fileInput.files.length > 0) {{
+    const f = fileInput.files[0];
+    if (!payload.name) payload.name = f.name.replace(/\\.[^.]+$/, "");
+    const buf = await f.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    payload.file_b64 = btoa(bin);
+    payload.filename = f.name;
+  }} else {{
+    payload.text = document.getElementById("dict-text").value;
+  }}
+  return payload;
+}}
+
+async function runDictImport(dryRun) {{
+  const st = document.getElementById("dict-status");
+  const pre = document.getElementById("dict-preview");
+  st.textContent = "...";
+  try {{
+    const payload = await readDictPayload(dryRun);
+    const res = await api("/api/dict/import", "POST", payload);
+    st.textContent = res.message || "OK";
+    pre.textContent = (res.samples || []).map(s => `${{s.word}}\\t${{s.pinyin}}\\t${{s.weight}}`).join("\\n");
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+    pre.textContent = "";
+  }}
+}}
+document.getElementById("btn-dict-preview").addEventListener("click", () => runDictImport(true));
+document.getElementById("btn-dict-apply").addEventListener("click", () => runDictImport(false));
+
 syncSetupVisibility();
 loadDoctor();
 previewSetup();
+loadThemes();
 </script>
 </body>
 </html>
@@ -633,9 +752,9 @@ def create_ui_server(
             got = self.headers.get("X-Imedoc-Token", "")
             return bool(got) and hmac.compare_digest(got, token)
 
-        def _read_json_body(self) -> dict[str, Any]:
+        def _read_json_body(self, max_bytes: int = 65536) -> dict[str, Any]:
             raw_len = int(self.headers.get("Content-Length") or "0")
-            if raw_len <= 0 or raw_len > 65536:
+            if raw_len <= 0 or raw_len > max_bytes:
                 return {}
             raw = self.rfile.read(raw_len)
             parsed = json.loads(raw.decode("utf-8"))
@@ -673,6 +792,9 @@ def create_ui_server(
                 self._send_headers(HTTPStatus.OK, "text/html; charset=utf-8", len(doc_bytes))
                 self.wfile.write(doc_bytes)
                 return
+            if path == "/api/themes":
+                self._send_json(HTTPStatus.OK, {"themes": [p.to_dict() for p in THEMES.values()]})
+                return
             if path == "/api/backups":
                 items = list_backups(home_dir=probe.home_dir)
                 self._send_json(
@@ -695,14 +817,104 @@ def create_ui_server(
             if not self._check_csrf():
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "Missing or invalid X-Imedoc-Token"})
                 return
+            path = self.path.partition("?")[0]
             try:
-                body = self._read_json_body()
+                body = self._read_json_body(max_bytes=8 * 1024 * 1024 if path == "/api/dict/import" else 65536)
             except (ValueError, UnicodeDecodeError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid JSON: {exc}"})
                 return
 
             req_lang = "en" if body.get("lang") == "en" else lang
-            path = self.path.partition("?")[0]
+
+            if path == "/api/theme/apply":
+                snap = probe.collect()
+                theme_id = str(body.get("theme_id") or "").strip()
+                try:
+                    preset, actions = plan_theme_actions(
+                        snap,
+                        theme_id,
+                        font=(body.get("font") or None),
+                        layout=(body.get("layout") or None),
+                    )
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                if not actions:
+                    self._send_json(HTTPStatus.OK, {"message": f"Theme {preset.fcitx5_theme_name} is already active."})
+                    return
+                bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="theme")
+                if shutil.which("fcitx5-remote"):
+                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "theme_id": preset.theme_id,
+                        "backup_id": bid,
+                        "written_count": len(written),
+                        "message": f"已应用皮肤「{preset.name_zh}」({preset.fcitx5_theme_name})，快照：{bid}",
+                    },
+                )
+                return
+
+            if path == "/api/dict/import":
+                snap = probe.collect()
+                mode = str(body.get("mode") or "dict").strip()
+                name = str(body.get("name") or "").strip() or "user_import"
+                dry_run = bool(body.get("dry_run"))
+                try:
+                    if body.get("file_b64"):
+                        raw_bytes = base64.b64decode(str(body["file_b64"]))
+                        fname = str(body.get("filename") or "")
+                        if fname.lower().endswith(".scel") or raw_bytes[:4] == b"\x40\x15\x00\x00":
+                            parsed = parse_scel_bytes(raw_bytes, fallback_name=name)
+                        else:
+                            parsed = parse_text_dict(raw_bytes.decode("utf-8-sig", errors="replace"), name=name)
+                    else:
+                        text_in = str(body.get("text") or "")
+                        parsed = parse_text_dict(text_in, name=name)
+                    slug, actions = plan_dict_import(snap, parsed, table_name=name, mode=mode)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+
+                samples = [{"word": e.word, "pinyin": e.pinyin, "weight": e.weight} for e in parsed.entries[:25]]
+                if dry_run or not actions:
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "table_name": slug,
+                            "entry_count": len(parsed.entries),
+                            "source_format": parsed.source_format,
+                            "samples": samples,
+                            "message": f"解析预览：{len(parsed.entries)} 条去重词条（格式 {parsed.source_format} -> {slug}）",
+                        },
+                    )
+                    return
+
+                bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="import-dict")
+                if shutil.which("rime_deployer"):
+                    rdir = rime_user_dir(
+                        snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5",
+                        snap.home_dir,
+                    )
+                    bdir = rdir / "build"
+                    bdir.mkdir(parents=True, exist_ok=True)
+                    subprocess.run(["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)], check=False)
+                if shutil.which("fcitx5-remote"):
+                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "table_name": slug,
+                        "entry_count": len(parsed.entries),
+                        "source_format": parsed.source_format,
+                        "backup_id": bid,
+                        "written_count": len(written),
+                        "samples": samples,
+                        "message": f"已导入 {len(parsed.entries)} 条词库至 {slug}（快照：{bid}）",
+                    },
+                )
+                return
 
             if path == "/api/desktop-entry":
                 action = str(body.get("action") or "install").strip().lower()
