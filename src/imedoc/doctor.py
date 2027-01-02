@@ -38,6 +38,47 @@ CJK_FONT_PACKAGES = (
 )
 
 
+def _im_env_map_issues(
+    env_map: dict[str, str],
+    source_en: str,
+    source_zh: str,
+    fw: str,
+    session_type: str,
+    desktop: str,
+) -> tuple[list[str], list[str]]:
+    """Inspect a per-app env mapping (Ghostty `env =`, Zed `terminal.env`) for IME conflicts."""
+    reasons_en: list[str] = []
+    reasons_zh: list[str] = []
+    for key, val in sorted(env_map.items()):
+        low = val.lower()
+        if (
+            key in {"GTK_IM_MODULE", "GTK_IM_MODULES", "QT_IM_MODULE", "QT_IM_MODULES", "XMODIFIERS", "SDL_IM_MODULE"}
+            and "fcitx5" in low
+        ):
+            reasons_en.append(f"{source_en} sets invalid `{key}={val}` (must use `fcitx`, never `fcitx5`)")
+            reasons_zh.append(f"{source_zh} 设置了无效值 `{key}={val}`（必须写 `fcitx`，不能写 `fcitx5`）")
+        elif key == "GLFW_IM_MODULE" and low in {"fcitx", "fcitx5"}:
+            reasons_en.append(f"{source_en} sets invalid `{key}={val}` (GLFW/Kitty requires `ibus`)")
+            reasons_zh.append(f"{source_zh} 设置了无效值 `{key}={val}`（GLFW/Kitty 仅识别 `ibus`）")
+        elif key == "GTK_IM_MODULES":
+            reasons_en.append(f"{source_en} sets plural `GTK_IM_MODULES={val}` (ignored by GTK 3/4)")
+            reasons_zh.append(f"{source_zh} 设置了复数 `GTK_IM_MODULES={val}`（GTK 3/4 会静默忽略）")
+        elif fw in {"fcitx5", "ibus"} and (
+            (key in {"GTK_IM_MODULE", "QT_IM_MODULE"} and ((fw == "fcitx5" and low == "ibus") or (fw == "ibus" and low == "fcitx")))
+            or (key == "XMODIFIERS" and ((fw == "fcitx5" and "@im=ibus" in low) or (fw == "ibus" and "@im=fcitx" in low)))
+        ):
+            reasons_en.append(f"{source_en} sets `{key}={val}`, conflicting with active IME `{fw}`")
+            reasons_zh.append(f"{source_zh} 设置了 `{key}={val}`，与当前输入法 `{fw}` 冲突")
+        elif session_type == "wayland" and fw == "fcitx5" and desktop != "gnome" and key == "GTK_IM_MODULE" and low == "fcitx":
+            reasons_en.append(
+                f"{source_en} forces `GTK_IM_MODULE=fcitx` on native Wayland ({desktop}), bypassing `text-input-v3` for child apps"
+            )
+            reasons_zh.append(
+                f"{source_zh} 在原生 Wayland（{desktop}）下强制设置了 `GTK_IM_MODULE=fcitx`，会使子进程绕过 `text-input-v3`"
+            )
+    return reasons_en, reasons_zh
+
+
 def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
     """Evaluate all 21 diagnostic rules against a SystemSnapshot."""
     findings: list[Finding] = []
@@ -1133,8 +1174,113 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME033: Ghostty & Zed Wayland/X11 IME configuration checks (read-only)
+    ime033_en: list[str] = []
+    ime033_zh: list[str] = []
+    ghostty_detected = snapshot.ghostty_config_exists or any(a.app_id == "ghostty" for a in snapshot.installed_apps)
+
+    if snapshot.ghostty_gtk_im_module:
+        gval = snapshot.ghostty_gtk_im_module
+        if "fcitx5" in gval.lower():
+            ime033_en.append(
+                f"`~/.config/ghostty/config` contains unsupported key `gtk-im-module = {gval}` "
+                "(Ghostty rejects `gtk-im-module` as an unknown field; GTK 4 reads it from `~/.config/gtk-4.0/settings.ini` and only recognizes `fcitx`, never `fcitx5`)"
+            )
+            ime033_zh.append(
+                f"`~/.config/ghostty/config` 中写入了无效配置项 `gtk-im-module = {gval}`"
+                "（Ghostty 不支持 `gtk-im-module` 字段；GTK 4 应写在 `~/.config/gtk-4.0/settings.ini` 中且只能写 `fcitx`，不能写 `fcitx5`）"
+            )
+        else:
+            ime033_en.append(
+                f"`~/.config/ghostty/config` contains unsupported key `gtk-im-module = {gval}` "
+                "(Ghostty rejects `gtk-im-module` as an unknown field; GTK 4 reads it from `~/.config/gtk-4.0/settings.ini` under `[Settings]`)"
+            )
+            ime033_zh.append(
+                f"`~/.config/ghostty/config` 中写入了无效配置项 `gtk-im-module = {gval}`"
+                "（Ghostty 不支持 `gtk-im-module` 字段；GTK 4 应配置在 `~/.config/gtk-4.0/settings.ini` 的 `[Settings]` 段）"
+            )
+
+    if snapshot.ghostty_env_vars:
+        g_en, g_zh = _im_env_map_issues(
+            snapshot.ghostty_env_vars,
+            "Ghostty `~/.config/ghostty/config` `env`",
+            "Ghostty `~/.config/ghostty/config` 的 `env`",
+            fw,
+            snapshot.session_type,
+            snapshot.desktop,
+        )
+        ime033_en.extend(g_en)
+        ime033_zh.extend(g_zh)
+
+    if ghostty_detected and snapshot.gtk4_im_module:
+        gm = snapshot.gtk4_im_module.strip()
+        gml = gm.lower()
+        if "fcitx5" in gml:
+            ime033_en.append(
+                f"`~/.config/gtk-4.0/settings.ini` sets invalid `gtk-im-module={gm}` for GTK 4/Ghostty (must use `fcitx`, never `fcitx5`)"
+            )
+            ime033_zh.append(
+                f"`~/.config/gtk-4.0/settings.ini` 为 GTK 4/Ghostty 设置了无效值 `gtk-im-module={gm}`（必须写 `fcitx`，不能写 `fcitx5`）"
+            )
+        elif fw in {"fcitx5", "ibus"} and gml in {"none", "simple", "gtk-im-context-simple"}:
+            ime033_en.append(
+                f"`~/.config/gtk-4.0/settings.ini` sets `gtk-im-module={gm}`, disabling CJK IME in GTK 4 apps including Ghostty"
+            )
+            ime033_zh.append(
+                f"`~/.config/gtk-4.0/settings.ini` 设置了 `gtk-im-module={gm}`，会在 Ghostty 等 GTK 4 应用中禁用中文输入法"
+            )
+        elif fw in {"fcitx5", "ibus"} and ((fw == "fcitx5" and gml == "ibus") or (fw == "ibus" and gml == "fcitx")):
+            ime033_en.append(
+                f"`~/.config/gtk-4.0/settings.ini` sets `gtk-im-module={gm}`, conflicting with active IME `{fw}` for Ghostty"
+            )
+            ime033_zh.append(
+                f"`~/.config/gtk-4.0/settings.ini` 设置了 `gtk-im-module={gm}`，与当前输入法 `{fw}` 冲突（影响 Ghostty）"
+            )
+        elif snapshot.session_type == "wayland" and fw == "fcitx5" and snapshot.desktop != "gnome" and gml == "fcitx":
+            ime033_en.append(
+                f"`~/.config/gtk-4.0/settings.ini` forces `gtk-im-module=fcitx` on native Wayland ({snapshot.desktop}), "
+                "bypassing `text-input-v3` and risking toggle/candidate glitches in Ghostty"
+            )
+            ime033_zh.append(
+                f"`~/.config/gtk-4.0/settings.ini` 在原生 Wayland（{snapshot.desktop}）下强制设置了 `gtk-im-module=fcitx`，"
+                "会绕过 `text-input-v3` 并可能导致 Ghostty 切换失灵或候选框偏移"
+            )
+
+    if snapshot.zed_terminal_env:
+        z_en, z_zh = _im_env_map_issues(
+            snapshot.zed_terminal_env,
+            "Zed `~/.config/zed/settings.json` `terminal.env`",
+            "Zed `~/.config/zed/settings.json` 的 `terminal.env`",
+            fw,
+            snapshot.session_type,
+            snapshot.desktop,
+        )
+        ime033_en.extend(z_en)
+        ime033_zh.extend(z_zh)
+
+    if ime033_en:
+        findings.append(
+            Finding(
+                code="IME033",
+                severity="WARN",
+                title_en="Ghostty / Zed CJK IME configuration issue detected",
+                title_zh="检测到 Ghostty / Zed 中文输入法配置问题",
+                detail_en="; ".join(ime033_en) + ".",
+                detail_zh="；".join(ime033_zh) + "。",
+                suggestion_en=(
+                    "Remove `gtk-im-module` from `~/.config/ghostty/config` (`env =` only affects child shells, not Ghostty's GTK 4 UI), "
+                    "keep GTK 4 `settings.ini` aligned with your Wayland/X11 session (leave `gtk-im-module` unset on non-GNOME Wayland), "
+                    "and fix conflicting IM entries in Zed's `~/.config/zed/settings.json` `terminal.env`."
+                ),
+                suggestion_zh=(
+                    "请移除 `~/.config/ghostty/config` 中的 `gtk-im-module`（且 `env =` 仅作用于终端子进程，不影响 Ghostty 自身 GTK 4 界面），"
+                    "保持 `~/.config/gtk-4.0/settings.ini` 与当前 Wayland/X11 会话一致（非 GNOME Wayland 下建议不强制设置 `gtk-im-module`），"
+                    "并修正 Zed `~/.config/zed/settings.json` 中 `terminal.env` 的冲突输入法变量。"
+                ),
+            )
+        )
+
     # IME034: Fcitx5 Control+space trigger key clashes with IDE code-completion shortcut
-    # (IME033 reserved for open good-first-issue #2 Ghostty/Zed rule)
     if snapshot.active_framework == "fcitx5" and any(
         k.lower() == "control+space" for k in snapshot.fcitx5_trigger_keys
     ):
