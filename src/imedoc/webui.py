@@ -29,7 +29,7 @@ from .desktop_entry import (
 from .dict_import import (
     import_fcitx5_pinyin_dict,
     list_imported_dicts,
-    parse_scel_bytes,
+    parse_dictionary_bytes,
     parse_text_dict,
     plan_dict_import,
     remove_imported_dict,
@@ -45,12 +45,15 @@ from .setup_flow import (
     probe_best_mirror,
     redeploy_rime_if_available,
     render_setup_plan,
+    rime_user_dir,
 )
+from .status import collect_status
 from .themes import THEMES, plan_theme_actions
 from .tuner import (
     apply_gnome_input_sources,
     plan_ibus_gsettings_tune,
     plan_tune_actions,
+    update_rime_dictionary,
 )
 
 FAVICON_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(IMEDOC_ICON_SVG.encode("utf-8")).decode("ascii")
@@ -217,6 +220,14 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
     </div>
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>实时运行状态与词库热更新 (`imedoc status` / `imedoc update`)</strong>
+        <button class="btn sec" id="btn-update-rime" type="button">一键更新上游 Rime 词库</button>
+      </div>
+      <div class="grid" id="status-strip" style="margin-top:8px;"></div>
+      <div class="status" id="status-update-out"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
         <strong id="lbl-env">系统环境摘要</strong>
         <button class="btn" id="btn-refresh" type="button">重新体检</button>
       </div>
@@ -277,7 +288,7 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
         </label>
         <button class="btn sec" id="btn-probe-mirror" type="button">国内镜像自动测速</button>
         <label class="chk" id="wrap-gram"><input id="chk-gram" type="checkbox"> <span data-i18n="gram">附带万象长句语法模型 (~366 MB)</span></label>
-        <label class="chk"><input id="chk-postfix" type="checkbox" checked> <span>装完自动修 34 款应用兼容</span></label>
+        <label class="chk"><input id="chk-postfix" type="checkbox" checked> <span>装完自动修 42 款应用兼容（含严格 Snap）</span></label>
         <button class="btn sec" id="btn-plan" type="button">刷新计划</button>
       </div>
       <div class="row">
@@ -301,6 +312,13 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
   </section>
 
   <section class="panel" id="panel-fix">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>已检测桌面应用兼容状态（支持按单个应用一键修复与严格 Snap 识别）</strong>
+        <button class="btn sec" id="btn-apps-refresh" type="button">刷新应用列表</button>
+      </div>
+      <div id="apps-matrix" style="margin-top:8px;"></div>
+    </div>
     <div class="card">
       <strong id="lbl-fix">用户态安全修复（自动生成 SHA-256 备份，可随时一键回滚）</strong>
       <div class="row" style="margin-top:10px;">
@@ -382,15 +400,26 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
     <div class="card">
       <strong>Fcitx5 极简高颜值皮肤一键美化（带实时候选框效果预览与 SHA-256 回滚）</strong>
       <p class="sub">解决 Linux 默认 Fcitx5 候选框丑且偏小的问题：纯原生 theme.conf（ScaleWithDPI=True），零版权风险，点一下即可切换，不满意随时到「快照回滚」一键还原。</p>
+      <div class="row" style="margin:10px 0 6px;align-items:center;">
+        <label><span>候选框排布预览</span>
+          <select id="theme-layout-sel">
+            <option value="horizontal">横排候选框 (horizontal)</option>
+            <option value="vertical">竖排候选框 (vertical)</option>
+          </select>
+        </label>
+        <label><span>字号预览 (<span id="theme-font-val">13</span> pt)</span>
+          <input id="theme-font-size" type="range" min="11" max="18" value="13">
+        </label>
+      </div>
       <div class="theme-grid" id="theme-grid"></div>
       <div class="status" id="theme-status"></div>
     </div>
     <div class="card">
-      <strong>Windows 老用户词库无损迁移至 Rime（支持搜狗 `.scel` 细胞词库 / 搜狗·百度·QQ·微信文本词库）</strong>
-      <p class="sub">100% 本地离线二进制解析，不上传任何个人词库，自动去重并通过独立 `imedoc_merged.dict.yaml` 无冲突挂载（绝不破坏雾凇/万象 Git 更新）。</p>
+      <strong>Windows 老用户词库无损迁移（支持搜狗 `.scel` / 百度 `.bdict` / QQ `.qpyd` 二进制细胞词库与文本词库）</strong>
+      <p class="sub">100% 本地离线二进制解析，不上传任何个人词库，同时支持导入 Rime（`imedoc_merged.dict.yaml` 零冲突挂载）与 Fcitx5 内置拼音（`.dict` 二进制）。</p>
       <div class="row" style="margin-top:10px;">
-        <label><span>选择 `.scel` 或 `.txt` 词库文件</span>
-          <input id="dict-file" type="file" accept=".scel,.txt,.yaml">
+        <label><span>选择 `.scel` / `.bdict` / `.qpyd` / `.txt` 词库文件</span>
+          <input id="dict-file" type="file" accept=".scel,.bdict,.bcd,.qpyd,.txt,.yaml">
         </label>
         <label><span>词库名（可选）</span>
           <input id="dict-name" type="text" placeholder="如 sogou_dev">
@@ -408,13 +437,13 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
       </label>
       <div class="row">
         <button class="btn sec" id="btn-dict-preview" type="button">解析预览词条</button>
-        <button class="btn" id="btn-dict-apply" type="button">一键导入到 Rime</button>
+        <button class="btn" id="btn-dict-apply" type="button">一键导入词库</button>
       </div>
       <div class="status" id="dict-status"></div>
       <pre id="dict-preview"></pre>
       <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
         <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong>已导入自定义 Rime 词库</strong>
+          <strong>已导入自定义词库（Rime / Fcitx5 拼音）</strong>
           <button class="btn sec" id="btn-dict-refresh" type="button">刷新列表</button>
         </div>
         <div id="imported-dicts-list"></div>
@@ -863,6 +892,25 @@ async function loadBackups() {{
 }}
 document.getElementById("btn-bk-refresh").addEventListener("click", loadBackups);
 
+function renderThemePreviewStyle() {{
+  const layout = (document.getElementById("theme-layout-sel") || {{}}).value || "horizontal";
+  const fsz = Number((document.getElementById("theme-font-size") || {{}}).value || 13);
+  const fval = document.getElementById("theme-font-val");
+  if (fval) fval.textContent = String(fsz);
+  document.querySelectorAll("#theme-grid .ime-preview").forEach(box => {{
+    box.style.fontSize = fsz + "px";
+    const cands = box.querySelector(".cands");
+    if (cands) {{
+      cands.style.flexDirection = layout === "vertical" ? "column" : "row";
+      cands.style.alignItems = layout === "vertical" ? "flex-start" : "center";
+    }}
+  }});
+}}
+const tlSel = document.getElementById("theme-layout-sel");
+const tfRng = document.getElementById("theme-font-size");
+if (tlSel) tlSel.addEventListener("change", renderThemePreviewStyle);
+if (tfRng) tfRng.addEventListener("input", renderThemePreviewStyle);
+
 async function loadThemes() {{
   const data = await api("/api/themes");
   const grid = document.getElementById("theme-grid");
@@ -884,19 +932,115 @@ async function loadThemes() {{
       </div>
     `;
   }}).join("");
+  renderThemePreviewStyle();
   grid.querySelectorAll("button[data-theme]").forEach(btn => {{
     btn.addEventListener("click", async () => {{
       const st = document.getElementById("theme-status");
       st.textContent = "...";
+      const layout = (document.getElementById("theme-layout-sel") || {{}}).value || "horizontal";
+      const fsz = Number((document.getElementById("theme-font-size") || {{}}).value || 13);
       try {{
-        const res = await api("/api/theme/apply", "POST", {{ theme_id: btn.dataset.theme, layout: "horizontal" }});
+        const res = await api("/api/theme/apply", "POST", {{
+          theme_id: btn.dataset.theme,
+          layout,
+          font: `Noto Sans CJK SC ${{fsz}}`,
+        }});
         st.textContent = res.message || "OK";
+        loadStatus();
       }} catch (e) {{
         st.textContent = "Error: " + e.message;
       }}
     }});
   }});
 }}
+
+async function loadStatus() {{
+  const el = document.getElementById("status-strip");
+  if (!el) return;
+  try {{
+    const st = await api("/api/status");
+    const r = st.rime || {{}};
+    const items = [
+      ["当前激活引擎", st.live_engine || "(未运行)"],
+      ["Fcitx5 皮肤", st.fcitx5_theme || "默认"],
+      ["Rime 词库与编译", r.exists ? `${{r.family}} / ${{r.schema}} (${{r.compiled ? "已编译" : "未编译"}})` : "未安装"],
+      ["自定义词库 / 短语", `${{r.imported_dicts || 0}} 词库 · ${{r.custom_phrases || 0}} 短语`],
+    ];
+    el.innerHTML = items.map(([k, v]) => `<div class="kv"><div class="k">${{esc(k)}}</div><div class="v">${{esc(v)}}</div></div>`).join("");
+  }} catch (_) {{}}
+}}
+
+const btnUpdRime = document.getElementById("btn-update-rime");
+if (btnUpdRime) {{
+  btnUpdRime.addEventListener("click", async () => {{
+    const out = document.getElementById("status-update-out");
+    btnUpdRime.disabled = true;
+    out.textContent = LANG === "zh" ? "正在拉取最新上游词库（自动保护自定义词库与精简配置）..." : "Updating Rime dictionary...";
+    try {{
+      const res = await api("/api/dict/update", "POST", {{ mirror: "auto" }});
+      out.textContent = res.message || "Updated";
+      loadStatus();
+    }} catch (e) {{
+      out.textContent = "Error: " + e.message;
+    }} finally {{
+      btnUpdRime.disabled = false;
+    }}
+  }});
+}}
+
+async function loadAppsMatrix() {{
+  const el = document.getElementById("apps-matrix");
+  if (!el) return;
+  try {{
+    const data = await api("/api/apps?lang=" + LANG);
+    const apps = data.apps || [];
+    if (!apps.length) {{
+      el.innerHTML = `<p class="sub">当前未检测到受追踪的中文敏感桌面应用。</p>`;
+      return;
+    }}
+    el.innerHTML = apps.map(a => {{
+      const kindTag = a.is_snap
+        ? (a.snap_confinement === "classic" ? "Snap Classic" : "Snap 严格沙箱")
+        : a.category.toUpperCase();
+      const badge = a.needs_fix
+        ? `<span class="badge b-WARN">需修复</span>`
+        : `<span class="badge b-OK">已适配</span>`;
+      const btn = a.needs_fix
+        ? `<button class="btn" data-fix-app="${{esc(a.app_id)}}" type="button">修复此应用</button>`
+        : `<span class="sub">无需操作</span>`;
+      return `
+        <div class="finding" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            ${{badge}}<strong>${{esc(a.display_name)}}</strong>
+            <span class="pill" style="margin-left:6px;">${{esc(kindTag)}}</span>
+            <span class="sub" style="margin-left:6px;">${{esc(a.desktop_filename)}}</span>
+            ${{a.reason ? `<div class="sub" style="margin-top:3px;">${{esc(a.reason)}}</div>` : ""}}
+          </div>
+          <div>${{btn}}</div>
+        </div>
+      `;
+    }}).join("");
+    el.querySelectorAll("button[data-fix-app]").forEach(btn => {{
+      btn.addEventListener("click", async () => {{
+        const st = document.getElementById("fix-status");
+        btn.disabled = true;
+        st.textContent = "...";
+        try {{
+          const res = await api("/api/apps/fix", "POST", {{ app_id: btn.dataset.fixApp }});
+          st.textContent = res.message || "OK";
+          loadAppsMatrix();
+          loadDoctor();
+        }} catch (e) {{
+          st.textContent = "Error: " + e.message;
+        }} finally {{
+          btn.disabled = false;
+        }}
+      }});
+    }});
+  }} catch (_) {{}}
+}}
+const btnAppsRef = document.getElementById("btn-apps-refresh");
+if (btnAppsRef) btnAppsRef.addEventListener("click", loadAppsMatrix);
 
 async function readDictPayload(dryRun) {{
   const fileInput = document.getElementById("dict-file");
@@ -1066,6 +1210,8 @@ document.getElementById("btn-bundle-import").addEventListener("click", () => run
 
 syncSetupVisibility();
 loadDoctor();
+loadStatus();
+loadAppsMatrix();
 previewSetup();
 loadThemes();
 </script>
@@ -1134,7 +1280,39 @@ def create_ui_server(
                 return
             if path == "/":
                 self._send_headers(HTTPStatus.OK, "text/html; charset=utf-8", len(html_bytes))
-                self.wfile.write(html_bytes)
+                self._safe_write(html_bytes)
+                return
+            if path == "/api/status":
+                snap = probe.collect()
+                self._send_json(HTTPStatus.OK, collect_status(snap, probe_live=True))
+                return
+            if path == "/api/apps":
+                snap = probe.collect()
+                pending_actions = plan_fixes(
+                    snap,
+                    include_env=False,
+                    include_autostart=False,
+                    include_profile=False,
+                    include_behavior=False,
+                )
+                pending_by_fname = {a.target_path.name: a for a in pending_actions}
+                rows = []
+                for a in snap.installed_apps:
+                    act = pending_by_fname.get(a.desktop_filename)
+                    rows.append(
+                        {
+                            "app_id": a.app_id,
+                            "display_name": a.display_name,
+                            "category": a.category,
+                            "desktop_filename": a.desktop_filename,
+                            "is_snap": a.is_snap,
+                            "snap_confinement": a.snap_confinement,
+                            "overridden": a.user_path is not None,
+                            "needs_fix": act is not None,
+                            "reason": (act.description_zh if req_lang == "zh" else act.description_en) if act is not None else "",
+                        }
+                    )
+                self._send_json(HTTPStatus.OK, {"apps": rows})
                 return
             if path == "/api/doctor":
                 snap = probe.collect()
@@ -1333,6 +1511,60 @@ def create_ui_server(
                 )
                 return
 
+            if path == "/api/apps/fix":
+                snap = probe.collect()
+                app_id = str(body.get("app_id") or "").strip()
+                if not app_id:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "app_id is required"})
+                    return
+                actions = plan_fixes(
+                    snap,
+                    include_env=False,
+                    include_autostart=False,
+                    include_profile=False,
+                    include_behavior=False,
+                    only_apps={app_id},
+                )
+                if not actions:
+                    self._send_json(HTTPStatus.OK, {"written_count": 0, "message": f"{app_id} 已适配，无需修复。"})
+                    return
+                bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag=f"fix-{app_id}")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "app_id": app_id,
+                        "backup_id": bid,
+                        "written_count": len(written),
+                        "message": f"已修复 {app_id}（{len(written)} 项覆盖，回滚快照：{bid}）",
+                    },
+                )
+                return
+
+            if path == "/api/dict/update":
+                snap = probe.collect()
+                fw = snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5"
+                rdir = rime_user_dir(fw, snap.home_dir)
+                if not (rdir / ".git").is_dir():
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": f"未找到 Git 管理的 Rime 词库目录：{rdir}（请先安装雾凇/万象/白霜词库）。"},
+                    )
+                    return
+                try:
+                    logs = update_rime_dictionary(
+                        rdir,
+                        home_dir=snap.home_dir,
+                        mirror=(body.get("mirror") or "auto"),
+                    )
+                except (FileNotFoundError, RuntimeError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"logs": logs, "message": logs[-1] if logs else "Rime 词库已更新。"},
+                )
+                return
+
             if path == "/api/phrases/add":
                 snap = probe.collect()
                 code = str(body.get("code") or "").strip()
@@ -1401,10 +1633,7 @@ def create_ui_server(
                     if body.get("file_b64"):
                         raw_bytes = base64.b64decode(str(body["file_b64"]))
                         fname = str(body.get("filename") or "")
-                        if fname.lower().endswith(".scel") or raw_bytes[:4] == b"\x40\x15\x00\x00":
-                            parsed = parse_scel_bytes(raw_bytes, fallback_name=name)
-                        else:
-                            parsed = parse_text_dict(raw_bytes.decode("utf-8-sig", errors="replace"), name=name)
+                        parsed = parse_dictionary_bytes(raw_bytes, filename=fname, fallback_name=name)
                     else:
                         text_in = str(body.get("text") or "")
                         parsed = parse_text_dict(text_in, name=name)

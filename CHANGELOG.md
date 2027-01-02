@@ -2,6 +2,17 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.29.0] - 2027-01-02
+
+### Added
+- **Universal Binary Dictionary Engine — Baidu `.bdict`/`.bcd` + QQ Pinyin `.qpyd` + `imedoc export-dict`**:
+  - Added pure-stdlib binary parsers for **Baidu Pinyin `.bdict`/`.bcd`** (`bipt` header, Chinese shengmu/yunmu index table + `0xFF` ASCII + English + Mixed sections) and **QQ Pinyin `.qpyd`** (`0x09a61e7d` header, UTF-16LE metadata, zlib-decompressed 10-byte index records with 64 MiB zip-bomb safety ceiling), verified against ~30,000 real production dictionary entries.
+  - Added **`imedoc export-dict [OUTPUT] [--source all|rime|phrases|fcitx5-pinyin] [--format text|rime-yaml]`** to export user Rime tables, `custom_phrase.txt`, and/or Fcitx5 Pinyin binary `.dict` files (via `libime_pinyindict -d`) to portable UTF-8 text or Rime YAML.
+  - Unified `parse_dictionary_bytes()` across CLI `imedoc import-dict` and `imedoc ui` (`accept=".scel,.bdict,.bcd,.qpyd,.txt,.yaml"`).
+- **`imedoc ui` Pro Desktop Workbench Upgrade**:
+  - Added `GET /api/status`, `GET /api/apps`, `POST /api/apps/fix`, and `POST /api/dict/update`.
+  - Added Live Runtime Status & 1-click upstream Rime dictionary update strip (`#status-strip` + `#btn-update-rime`), a visual **Detected Desktop Apps Compatibility Matrix** (`#apps-matrix` showing `Snap 严格沙箱` / `Snap Classic` / `原生` badges and per-app 1-click Fix buttons), and **Live Theme Preview Controls** (horizontal/vertical orientation & `11–18 pt` font-size slider updating all 6 candidate-box cards live before applying).
+
 ## [0.28.0] - 2027-01-02
 
 ### Added

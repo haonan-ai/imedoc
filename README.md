@@ -80,9 +80,10 @@ imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size
 # Apply one of 6 built-in minimal Fcitx5 themes (wechat-light/dark, macos-light, nord-dark, catppuccin-mocha, solarized-light)
 imedoc theme wechat-light --layout horizontal
 
-# Import & manage Sogou (.scel) or Baidu/QQ/WeChat text dictionaries into Rime OR Fcitx5 built-in Pinyin
+# Import & export Sogou (.scel), Baidu (.bdict/.bcd), QQ (.qpyd), or text dictionaries across Rime & Fcitx5 Pinyin
 imedoc import-dict ./sogou_terms.scel                       # -> Rime (default)
-imedoc import-dict ./sogou_terms.scel --mode fcitx5-pinyin  # -> Fcitx5 built-in Pinyin (.dict)
+imedoc import-dict ./baidu_terms.bdict --mode fcitx5-pinyin # -> Fcitx5 built-in Pinyin (.dict)
+imedoc export-dict my-words.txt                             # -> Portable UTF-8 export
 imedoc dict list
 
 # Add quick custom phrase shortcuts (e.g. type `yx` -> your email) & inspect live status

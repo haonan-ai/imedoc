@@ -7,6 +7,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,21 @@ _SCEL_MAGIC = b"\x40\x15\x00\x00"
 _SCEL_PY_START = 0x1540
 _SCEL_WORD_START = 0x2628
 _SCEL_PY_MARKER = b"\x9d\x01\x00\x00"
+
+_BDICT_MAGIC = b"bipt"
+_BDICT_DEFAULT_START = 0x350
+_BDICT_SHENGMU = (
+    "c", "d", "b", "f", "g", "h", "ch", "j", "k", "l", "m", "n",
+    "", "p", "q", "r", "s", "t", "sh", "zh", "w", "x", "y", "z",
+)
+_BDICT_YUNMU = (
+    "uang", "iang", "iong", "ang", "eng", "ian", "iao", "ing", "ong",
+    "uai", "uan", "ai", "an", "ao", "ei", "en", "er", "ua", "ie", "in",
+    "iu", "ou", "ia", "ue", "ui", "un", "uo", "a", "e", "i", "o", "u", "v",
+)
+
+_QPYD_MAGIC = b"\x09\xa6\x1e\x7d"
+_QPYD_MAX_UNZIP_BYTES = 64 * 1024 * 1024  # 64 MiB zip-bomb safety ceiling
 
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _PINYIN_RE = re.compile(r"^[a-z'’\s]+$")
@@ -162,6 +178,183 @@ def parse_scel_bytes(data: bytes, fallback_name: str = "sogou_cell") -> ParsedDi
     )
 
 
+def parse_bdict_bytes(data: bytes, fallback_name: str = "baidu_dict") -> ParsedDictionary:
+    """Parse a binary Baidu Pinyin .bdict / .bcd cell dictionary with pure stdlib struct."""
+    total = len(data)
+    if total < _BDICT_DEFAULT_START or data[:4] != _BDICT_MAGIC:
+        raise ValueError("Invalid Baidu .bdict/.bcd file: unrecognized binary header (expected 'bipt').")
+
+    name = _decode_utf16le_z(data[0x90:0xD0]) or fallback_name
+    description = _decode_utf16le_z(data[0x150:0x350])
+
+    cn_off, cn_size = struct.unpack_from("<II", data, 0x40)
+    en_off, en_size = struct.unpack_from("<II", data, 0x50)
+    mix_off, mix_size = struct.unpack_from("<II", data, 0x60)
+
+    if cn_off == 0:
+        cn_off = _BDICT_DEFAULT_START
+        cn_end = total
+    else:
+        cn_end = min(total, cn_off + cn_size) if cn_size > 0 else total
+
+    raw_entries: list[DictEntry] = []
+
+    # Section 1: Chinese (and inline 0xFF ASCII) entries
+    pos = cn_off
+    while pos + 4 <= cn_end:
+        py_len, freq = struct.unpack_from("<HH", data, pos)
+        pos += 4
+        if py_len == 0 or py_len > 256:
+            break
+        py_bytes_len = py_len * 2
+        word_bytes_len = py_len * 2
+        if pos + py_bytes_len + word_bytes_len > cn_end:
+            break
+        syls: list[str] = []
+        for i in range(py_len):
+            sm_idx = data[pos + i * 2]
+            ym_idx = data[pos + i * 2 + 1]
+            if sm_idx == 0xFF:
+                ch = chr(ym_idx) if 32 <= ym_idx < 127 else ""
+                if ch:
+                    syls.append(ch.lower())
+            elif sm_idx < len(_BDICT_SHENGMU) and ym_idx < len(_BDICT_YUNMU):
+                syls.append(_BDICT_SHENGMU[sm_idx] + _BDICT_YUNMU[ym_idx])
+        pos += py_bytes_len
+        word = _clean_word(data[pos : pos + word_bytes_len].decode("utf-16-le", errors="ignore"))
+        pos += word_bytes_len
+        if word:
+            raw_entries.append(DictEntry(word=word, pinyin=_normalize_pinyin(" ".join(syls)), weight=max(1, freq)))
+
+    # Section 2: Pure English entries
+    if en_off >= _BDICT_DEFAULT_START and en_size > 0 and en_off < total:
+        en_end = min(total, en_off + en_size)
+        pos = en_off
+        while pos + 4 <= en_end:
+            wlen, freq = struct.unpack_from("<HH", data, pos)
+            pos += 4
+            if wlen == 0 or pos + wlen > en_end:
+                break
+            word = _clean_word(data[pos : pos + wlen].decode("ascii", errors="ignore"))
+            pos += wlen
+            if word:
+                raw_entries.append(DictEntry(word=word, pinyin=_normalize_pinyin(word), weight=max(1, freq)))
+
+    # Section 3: Mixed entries (UTF-16LE code + UTF-16LE word)
+    if mix_off >= _BDICT_DEFAULT_START and mix_size > 0 and mix_off < total:
+        mix_end = min(total, mix_off + mix_size)
+        pos = mix_off
+        while pos + 8 <= mix_end:
+            code_len, freq, _res, word_len = struct.unpack_from("<HHHH", data, pos)
+            pos += 8
+            code_bytes = code_len * 2
+            word_bytes = word_len * 2
+            if word_len == 0 or pos + code_bytes + word_bytes > mix_end:
+                break
+            code = _normalize_pinyin(data[pos : pos + code_bytes].decode("utf-16-le", errors="ignore"))
+            pos += code_bytes
+            word = _clean_word(data[pos : pos + word_bytes].decode("utf-16-le", errors="ignore"))
+            pos += word_bytes
+            if word:
+                raw_entries.append(DictEntry(word=word, pinyin=code, weight=max(1, freq)))
+
+    if not raw_entries:
+        raise ValueError("Invalid or empty Baidu .bdict/.bcd dictionary: no entries decoded.")
+
+    return ParsedDictionary(
+        source_format="bdict",
+        name=name,
+        description=description,
+        entries=dedupe_entries(raw_entries),
+    )
+
+
+def parse_qpyd_bytes(data: bytes, fallback_name: str = "qq_pinyin") -> ParsedDictionary:
+    """Parse a binary QQ Pinyin .qpyd cell dictionary (zlib-compressed payload) with pure stdlib."""
+    total = len(data)
+    if total < 0x48 or data[:4] != _QPYD_MAGIC:
+        raise ValueError("Invalid QQ Pinyin .qpyd file: unrecognized binary header (expected 0x09a61e7d).")
+
+    info_off, info_size = struct.unpack_from("<II", data, 0x2C)
+    zip_off, zip_size, unzip_size, entry_count = struct.unpack_from("<IIII", data, 0x38)
+
+    if unzip_size > _QPYD_MAX_UNZIP_BYTES:
+        raise ValueError(f"Refusing to decompress oversized .qpyd payload ({unzip_size} bytes > 64 MiB limit).")
+    if zip_off < 0x48 or zip_off >= total:
+        raise ValueError(f"Invalid .qpyd compressed data offset: {zip_off:#x}.")
+
+    name = fallback_name
+    category = ""
+    description = ""
+    if 0x48 <= info_off < total and info_size > 0:
+        info_txt = data[info_off : min(total, info_off + info_size)].decode("utf-16-le", errors="ignore").split("\x00", 1)[0]
+        for line in info_txt.splitlines():
+            s = _CTRL_RE.sub("", line).strip()
+            if s.startswith("Name:") and s[5:].strip():
+                name = s[5:].strip()
+            elif s.startswith("Type:") and s[5:].strip():
+                category = s[5:].strip()
+            elif s.startswith("Intro:") and s[6:].strip():
+                description = s[6:].strip()
+
+    comp_slice = data[zip_off : min(total, zip_off + zip_size)] if zip_size > 0 else data[zip_off:]
+    try:
+        decomp = zlib.decompressobj()
+        raw = decomp.decompress(comp_slice, _QPYD_MAX_UNZIP_BYTES + 1)
+        if len(raw) > _QPYD_MAX_UNZIP_BYTES:
+            raise ValueError("Decompressed .qpyd payload exceeds 64 MiB safety ceiling.")
+    except zlib.error as exc:
+        raise ValueError(f"Corrupt zlib payload in .qpyd file: {exc}") from exc
+
+    raw_len = len(raw)
+    if entry_count == 0 or entry_count * 10 > raw_len:
+        raise ValueError("Invalid .qpyd index table: entry count exceeds decompressed size.")
+
+    raw_entries: list[DictEntry] = []
+    for i in range(entry_count):
+        py_len, word_len, _unk, offset = struct.unpack_from("<BBII", raw, i * 10)
+        if word_len == 0 or offset + py_len + word_len > raw_len:
+            continue
+        py_str = _normalize_pinyin(raw[offset : offset + py_len].decode("utf-8", errors="ignore"))
+        word = _clean_word(raw[offset + py_len : offset + py_len + word_len].decode("utf-16-le", errors="ignore"))
+        if word:
+            raw_entries.append(DictEntry(word=word, pinyin=py_str, weight=10))
+
+    if not raw_entries:
+        raise ValueError("Invalid or empty QQ Pinyin .qpyd dictionary: no entries decoded.")
+
+    return ParsedDictionary(
+        source_format="qpyd",
+        name=name,
+        category=category,
+        description=description,
+        entries=dedupe_entries(raw_entries),
+    )
+
+
+def parse_dictionary_bytes(
+    raw: bytes,
+    *,
+    filename: str = "",
+    fallback_name: str = "user_words",
+) -> ParsedDictionary:
+    """Auto-detect and parse .scel, .bdict/.bcd, .qpyd binary dicts or UTF-8/UTF-16/GB18030 text dicts."""
+    low = filename.lower()
+    if low.endswith(".scel") or raw[:4] == _SCEL_MAGIC:
+        return parse_scel_bytes(raw, fallback_name=fallback_name)
+    if low.endswith((".bdict", ".bcd")) or raw[:4] == _BDICT_MAGIC:
+        return parse_bdict_bytes(raw, fallback_name=fallback_name)
+    if low.endswith(".qpyd") or raw[:4] == _QPYD_MAGIC:
+        return parse_qpyd_bytes(raw, fallback_name=fallback_name)
+    for enc in ("utf-8-sig", "utf-16", "gb18030"):
+        try:
+            text = raw.decode(enc)
+            return parse_text_dict(text, name=fallback_name)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError(f"Unable to decode dictionary '{filename or fallback_name}' as .scel/.bdict/.qpyd or UTF-8/UTF-16/GB18030 text.")
+
+
 def parse_text_dict(text: str, name: str = "user_words") -> ParsedDictionary:
     """Parse Sogou/Baidu/QQ/WeChat exported text dicts or Rime .dict.yaml / custom_phrase.txt."""
     lines = text.splitlines()
@@ -230,19 +423,10 @@ def parse_text_dict(text: str, name: str = "user_words") -> ParsedDictionary:
 
 
 def load_dictionary_file(path: Path) -> ParsedDictionary:
-    """Auto-detect and parse a .scel binary or UTF-8/GB18030 text dictionary file."""
+    """Auto-detect and parse a .scel/.bdict/.qpyd binary or UTF-8/GB18030 text dictionary file."""
     if not path.is_file():
         raise FileNotFoundError(f"Dictionary file not found: {path}")
-    raw = path.read_bytes()
-    if path.suffix.lower() == ".scel" or raw[:4] == _SCEL_MAGIC:
-        return parse_scel_bytes(raw, fallback_name=path.stem)
-    for enc in ("utf-8-sig", "utf-16", "gb18030"):
-        try:
-            text = raw.decode(enc)
-            return parse_text_dict(text, name=path.stem)
-        except UnicodeDecodeError:
-            continue
-    raise ValueError(f"Unable to decode dictionary file {path} as UTF-8, UTF-16, or GB18030.")
+    return parse_dictionary_bytes(path.read_bytes(), filename=path.name, fallback_name=path.stem)
 
 
 def render_rime_dict_yaml(table_name: str, parsed: ParsedDictionary) -> str:
@@ -633,3 +817,73 @@ def remove_imported_dict(
         merged_path.write_text(_render_merged_dict_yaml(base_dict, remaining), encoding="utf-8")
 
     return bid, rime_target
+
+
+def export_user_dicts(
+    snapshot: SystemSnapshot,
+    *,
+    source: str = "all",
+    fmt: str = "text",
+    framework: str | None = None,
+) -> tuple[str, int]:
+    """Export user-owned Rime dicts, custom_phrase.txt, and/or Fcitx5 Pinyin .dict files to UTF-8 text or Rime YAML."""
+    if source not in {"all", "rime", "phrases", "fcitx5-pinyin"}:
+        raise ValueError(f"Unsupported export source '{source}'.")
+    if fmt not in {"text", "rime-yaml"}:
+        raise ValueError(f"Unsupported export format '{fmt}'.")
+
+    fw = framework or (snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5")
+    rdir = rime_user_dir(fw, snapshot.home_dir)
+    collected: list[DictEntry] = []
+
+    if source in {"all", "rime"} and rdir.is_dir():
+        for p in sorted(rdir.glob("imedoc_*.dict.yaml")):
+            if p.name == "imedoc_merged.dict.yaml":
+                continue
+            parsed = parse_text_dict(p.read_text(encoding="utf-8", errors="replace"), name=p.stem)
+            collected.extend(parsed.entries)
+
+    if source in {"all", "phrases"}:
+        cp = rdir / "custom_phrase.txt"
+        if cp.is_file():
+            for raw in cp.read_text(encoding="utf-8", errors="replace").splitlines():
+                s = raw.strip()
+                if not s or s.startswith("#"):
+                    continue
+                parts = raw.split("\t")
+                if len(parts) >= 2:
+                    w = _clean_word(parts[0])
+                    code = _normalize_pinyin(parts[1])
+                    wt = int(parts[2].strip()) if len(parts) >= 3 and parts[2].strip().isdigit() else 100
+                    if w:
+                        collected.append(DictEntry(word=w, pinyin=code, weight=wt))
+
+    if source in {"all", "fcitx5-pinyin"}:
+        pdir = fcitx5_pinyin_dicts_dir(snapshot.home_dir)
+        compiler = shutil.which("libime_pinyindict")
+        if pdir.is_dir() and compiler:
+            with tempfile.TemporaryDirectory(prefix="imedoc-export-") as td:
+                for p in sorted(pdir.glob("imedoc_*.dict")):
+                    out_txt = Path(td) / f"{p.stem}.txt"
+                    proc = subprocess.run(
+                        [compiler, "-d", str(p), str(out_txt)],
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                        check=False,
+                    )
+                    if proc.returncode == 0 and out_txt.is_file():
+                        parsed = parse_text_dict(out_txt.read_text(encoding="utf-8", errors="replace"), name=p.stem)
+                        collected.extend(parsed.entries)
+
+    merged = dedupe_entries(collected)
+    if fmt == "rime-yaml":
+        parsed_out = ParsedDictionary(source_format="export", name="imedoc_export", entries=merged)
+        return render_rime_dict_yaml("imedoc_export", parsed_out), len(merged)
+
+    lines = [
+        "# Exported by imedoc export-dict (UTF-8 TAB-separated: word<TAB>pinyin<TAB>weight)",
+    ]
+    for e in merged:
+        lines.append(f"{e.word}\t{e.pinyin}\t{e.weight}")
+    return "\n".join(lines) + "\n", len(merged)

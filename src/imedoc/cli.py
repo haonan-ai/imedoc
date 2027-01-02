@@ -14,6 +14,7 @@ from .backup import create_backup, list_backups, restore_backup, snapshot_gsetti
 from .bundle import export_bundle, import_bundle, inspect_bundle
 from .desktop_entry import install_user_desktop_entry, remove_user_desktop_entry
 from .dict_import import (
+    export_user_dicts,
     import_fcitx5_pinyin_dict,
     list_imported_dicts,
     load_dictionary_file,
@@ -228,10 +229,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_de.add_argument("--exec", dest="exec_cmd", default=None, help="Explicit Exec command for the .desktop launcher.")
 
     # import-dict
-    p_imp = sub.add_parser("import-dict", help="Losslessly import Sogou (.scel) or Sogou/Baidu/QQ/WeChat text dictionaries into Rime.")
+    p_imp = sub.add_parser(
+        "import-dict",
+        help="Losslessly import Sogou (.scel), Baidu (.bdict/.bcd), QQ (.qpyd), or text dictionaries into Rime / Fcitx5 Pinyin.",
+    )
     _add_lang(p_imp)
-    p_imp.add_argument("file", type=Path, help="Path to .scel binary cell dict or UTF-8/GB18030 text dictionary.")
-    p_imp.add_argument("--name", default=None, help="Optional Rime table slug (auto-derived from dict metadata/filename).")
+    p_imp.add_argument("file", type=Path, help="Path to .scel/.bdict/.bcd/.qpyd binary dict or UTF-8/GB18030 text dictionary.")
+    p_imp.add_argument("--name", default=None, help="Optional table slug (auto-derived from dict metadata/filename).")
     p_imp.add_argument(
         "--mode",
         choices=("dict", "custom-phrase", "fcitx5-pinyin"),
@@ -240,6 +244,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_imp.add_argument("--framework", choices=("fcitx5", "ibus"), default=None, help="Target Rime framework (auto-detected if omitted).")
     p_imp.add_argument("--dry-run", action="store_true", help="Preview parsed entries and diff without modifying files.")
+
+    # export-dict
+    p_exp = sub.add_parser(
+        "export-dict",
+        help="Export user Rime dicts, custom_phrase.txt, and/or Fcitx5 Pinyin .dict files to portable UTF-8 text or Rime YAML.",
+    )
+    _add_lang(p_exp)
+    p_exp.add_argument("output", nargs="?", type=Path, default=None, help="Destination file path (prints to stdout if omitted).")
+    p_exp.add_argument(
+        "--source",
+        choices=("all", "rime", "phrases", "fcitx5-pinyin"),
+        default="all",
+        help="Which dictionary source(s) to export (default: all).",
+    )
+    p_exp.add_argument("--format", dest="fmt", choices=("text", "rime-yaml"), default="text", help="Output format (text | rime-yaml).")
+    p_exp.add_argument("--framework", choices=("fcitx5", "ibus"), default=None, help="Target Rime framework (auto-detected if omitted).")
 
     # theme
     p_th = sub.add_parser("theme", help="List or apply built-in minimal Fcitx5 ClassicUI themes (wechat-light/dark, macos-light, nord-dark).")
@@ -1097,6 +1117,26 @@ def cmd_phrase(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     return 0
 
 
+def cmd_export_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    try:
+        content, count = export_user_dicts(snap, source=args.source, fmt=args.fmt, framework=args.framework)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if args.output is None:
+        print(content, end="")
+        return 0
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(content, encoding="utf-8")
+    print(
+        f"已导出 {count} 条去重词条至 {args.output}（来源：{args.source}，格式：{args.fmt}）"
+        if lang == "zh"
+        else f"Exported {count} deduplicated entries to {args.output} (source={args.source}, format={args.fmt})"
+    )
+    return 0
+
+
 def cmd_self_update(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     cmd = "curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash"
     if args.dry_run:
@@ -1161,6 +1201,7 @@ def main(argv: list[str] | None = None) -> int:
         "ui": cmd_ui,
         "desktop-entry": cmd_desktop_entry,
         "import-dict": cmd_import_dict,
+        "export-dict": cmd_export_dict,
         "dict": cmd_dict,
         "phrase": cmd_phrase,
         "theme": cmd_theme,

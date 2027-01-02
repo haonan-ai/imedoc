@@ -80,9 +80,10 @@ imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size
 # 一键换上 6 款内置极简高颜值 Fcitx5 皮肤（wechat-light/dark、macos-light、nord-dark、catppuccin-mocha、solarized-light）
 imedoc theme wechat-light --layout horizontal
 
-# 一键无损迁移并管理搜狗 .scel 细胞词库或搜狗/百度/QQ/微信文本词库（同时支持 Rime 与 Fcitx5 内置拼音！）
+# 一键无损迁移并导出搜狗 .scel / 百度 .bdict / QQ .qpyd 二进制细胞词库或文本词库（同时支持 Rime 与 Fcitx5 内置拼音！）
 imedoc import-dict ./sogou_terms.scel                       # -> Rime（不破坏上游 Git 更新）
-imedoc import-dict ./sogou_terms.scel --mode fcitx5-pinyin  # -> Fcitx5 内置拼音二进制 .dict
+imedoc import-dict ./baidu_terms.bdict --mode fcitx5-pinyin # -> Fcitx5 内置拼音二进制 .dict
+imedoc export-dict my-words.txt                             # -> 导出便携 UTF-8 词库
 imedoc dict list
 
 # 配置高频快捷短语（如输入 yx 秒出邮箱）并随时查看实时输入法状态看板
