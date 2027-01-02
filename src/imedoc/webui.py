@@ -9,13 +9,17 @@ import secrets
 import shlex
 import shutil
 import subprocess
+import tempfile
 import webbrowser
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .backup import list_backups, restore_backup, snapshot_gsettings_keys
+from .bundle import export_bundle, import_bundle, inspect_bundle
 from .desktop_entry import (
     IMEDOC_ICON_SVG,
     install_user_desktop_entry,
@@ -25,6 +29,7 @@ from .desktop_entry import (
 from .dict_import import parse_scel_bytes, parse_text_dict, plan_dict_import
 from .doctor import render_doctor_html, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
+from .job_runner import SetupJobManager, has_gui_pkexec
 from .presets import recommend_preset
 from .probe import SystemProbe
 from .setup_flow import build_setup_plan, probe_best_mirror, render_setup_plan, rime_user_dir
@@ -114,12 +119,13 @@ select, input[type="text"], input[type="number"] {{
   background:var(--card2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font-size:14px;
 }}
 .chk {{ flex-direction:row; align-items:center; gap:6px; min-width:auto; padding-bottom:6px; color:var(--text); }}
-button.btn {{
-  background:var(--accent); color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size:14px; font-weight:600; cursor:pointer;
+.btn {{
+  display:inline-flex; align-items:center; justify-content:center;
+  background:var(--accent); color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size:14px; font-weight:600; cursor:pointer; text-decoration:none;
 }}
-button.btn.sec {{ background:var(--card2); color:var(--text); border:1px solid var(--border); }}
-button.btn.warn {{ background:var(--warn); color:#111; }}
-button.btn:disabled {{ opacity:0.55; cursor:not-allowed; }}
+.btn.sec {{ background:var(--card2); color:var(--text); border:1px solid var(--border); }}
+.btn.warn {{ background:var(--warn); color:#111; }}
+.btn:disabled {{ opacity:0.55; cursor:not-allowed; }}
 .badge {{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; margin-right:8px; }}
 .b-ERROR {{ background:var(--err); color:#fff; }}
 .b-WARN {{ background:var(--warn); color:#111; }}
@@ -147,10 +153,17 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
 .pill.warn {{ border-color:var(--warn); color:var(--warn); }}
 .theme-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-top:10px; }}
 .theme-card {{ background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:8px; }}
+.theme-card .ime-preview {{ margin-top:auto; }}
 .ime-preview {{ border-radius:8px; padding:8px 10px; font-size:13px; border:1px solid transparent; }}
 .ime-preview .pre {{ font-size:12px; margin-bottom:4px; font-family:monospace; }}
 .ime-preview .cands {{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }}
 .ime-preview .cand-hi {{ padding:2px 8px; border-radius:5px; font-weight:600; }}
+.hero {{ background:linear-gradient(135deg, rgba(56,189,248,0.14), rgba(34,197,94,0.10)); border:1px solid var(--accent); }}
+.prog-track {{ width:100%; height:10px; background:var(--card2); border:1px solid var(--border); border-radius:999px; overflow:hidden; margin:8px 0; }}
+.prog-fill {{ height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--ok)); transition:width 0.25s ease; }}
+.step-item {{ font-size:13px; padding:4px 0; display:flex; gap:8px; align-items:center; }}
+.btn.ok {{ background:var(--ok); color:#fff; }}
+.btn.danger {{ background:var(--err); color:#fff; }}
 </style>
 </head>
 <body>
@@ -172,10 +185,23 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
     <button class="tab" data-tab="fix" id="t-fix">一键修复 & 调优</button>
     <button class="tab" data-tab="themes" id="t-themes">皮肤 & 词库迁移</button>
     <button class="tab" data-tab="sandbox" id="t-sandbox">打字验真沙盒</button>
-    <button class="tab" data-tab="restore" id="t-restore">快照回滚</button>
+    <button class="tab" data-tab="restore" id="t-restore">快照回滚 & 跨机备份</button>
   </nav>
 
   <section class="panel active" id="panel-doctor">
+    <div class="card hero" id="hero-card">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <strong id="hero-title">新手一键体检与配置入口</strong>
+        <span class="pill" id="hero-badge">检测中...</span>
+      </div>
+      <p class="sub" id="hero-desc" style="margin:0 0 12px;">不用背任何 Linux 命令行：系统已自动识别你的发行版与桌面环境，点下方按钮直接开始。</p>
+      <div class="row" style="margin:0;">
+        <button class="btn ok" id="btn-hero-setup" type="button">按推荐一键安装输入法</button>
+        <button class="btn" id="btn-hero-fix" type="button">一键修应用打不出中文</button>
+        <button class="btn sec" id="btn-hero-themes" type="button">换肤 / 导搜狗词库</button>
+        <button class="btn sec" id="btn-hero-sandbox" type="button">打开打字验真沙盒</button>
+      </div>
+    </div>
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
         <strong id="lbl-env">系统环境摘要</strong>
@@ -238,9 +264,24 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
         </label>
         <button class="btn sec" id="btn-probe-mirror" type="button">国内镜像自动测速</button>
         <label class="chk" id="wrap-gram"><input id="chk-gram" type="checkbox"> <span data-i18n="gram">附带万象长句语法模型 (~366 MB)</span></label>
-        <button class="btn" id="btn-plan" type="button">生成安装计划</button>
+        <label class="chk"><input id="chk-postfix" type="checkbox" checked> <span>装完自动修 34 款应用兼容</span></label>
+        <button class="btn sec" id="btn-plan" type="button">刷新计划</button>
       </div>
-      <div class="cmd-box"><code id="cli-cmd">imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy</code><button class="btn sec" id="btn-copy" type="button">复制命令</button></div>
+      <div class="row">
+        <button class="btn ok" id="btn-run-setup" type="button">一键图形化安装（无需终端，仅弹 1 次密码框）</button>
+        <button class="btn danger" id="btn-cancel-setup" type="button" style="display:none;">取消安装</button>
+        <button class="btn sec" id="btn-goto-sandbox" type="button" style="display:none;">前往打字验真沙盒 →</button>
+      </div>
+      <div id="job-box" class="card" style="display:none;background:var(--card2);margin-top:10px;">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <strong id="job-headline">正在安装...</strong>
+          <span class="pill" id="job-pct">0%</span>
+        </div>
+        <div class="prog-track"><div class="prog-fill" id="job-bar"></div></div>
+        <div id="job-steps"></div>
+        <pre id="job-log" style="max-height:220px;margin-top:8px;"></pre>
+      </div>
+      <div class="cmd-box"><code id="cli-cmd">imedoc setup --framework fcitx5 --engine rime --dict wanxiang --schema flypy</code><button class="btn sec" id="btn-copy" type="button">复制终端命令</button></div>
       <div class="status" id="setup-status"></div>
       <pre id="setup-plan"></pre>
     </div>
@@ -369,6 +410,20 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
 
   <section class="panel" id="panel-restore">
     <div class="card">
+      <strong>跨机输入法配置一键打包与恢复（SHA-256 校验，换电脑/重装系统神器）</strong>
+      <p class="sub">仅打包个人 Fcitx5/Rime 配置、自定义词库、极简皮肤与应用修复覆盖（不含大体积上游词库）；导入前自动备份本机原配置，随时可回滚。</p>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn" id="btn-bundle-export" type="button">一键导出配置包 (.tar.gz)</button>
+        <label><span>选择要导入的 `.tar.gz` 配置包</span>
+          <input id="bundle-file" type="file" accept=".gz,.tar.gz,.tgz">
+        </label>
+        <button class="btn sec" id="btn-bundle-inspect" type="button">校验包内容</button>
+        <button class="btn warn" id="btn-bundle-import" type="button">一键导入恢复</button>
+      </div>
+      <div class="status" id="bundle-status"></div>
+      <pre id="bundle-output"></pre>
+    </div>
+    <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
         <strong>SHA-256 备份快照列表</strong>
         <button class="btn sec" id="btn-bk-refresh" type="button">刷新快照</button>
@@ -398,16 +453,22 @@ async function api(path, method="GET", body=null) {{
   return data;
 }}
 
+function switchTab(tabName) {{
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabName));
+  if (tabName === "restore") loadBackups();
+  if (tabName === "themes") loadThemes();
+}}
+
 document.querySelectorAll(".tab").forEach(btn => {{
-  btn.addEventListener("click", () => {{
-    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
-    if (btn.dataset.tab === "restore") loadBackups();
-    if (btn.dataset.tab === "themes") loadThemes();
-  }});
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 }});
+
+document.getElementById("btn-hero-setup").addEventListener("click", () => switchTab("setup"));
+document.getElementById("btn-hero-fix").addEventListener("click", () => {{ switchTab("fix"); runFix(false); }});
+document.getElementById("btn-hero-themes").addEventListener("click", () => switchTab("themes"));
+document.getElementById("btn-hero-sandbox").addEventListener("click", () => switchTab("sandbox"));
+document.getElementById("btn-goto-sandbox").addEventListener("click", () => switchTab("sandbox"));
 
 document.getElementById("btn-lang").addEventListener("click", () => {{
   LANG = LANG === "zh" ? "en" : "zh";
@@ -438,6 +499,7 @@ async function loadDoctor() {{
     ["Active Framework", s.active_framework + " (im-config: " + (s.im_config_active || "none") + ")"],
     ["Recommended Preset", data.recommended],
     ["Tracked Apps", String((s.installed_apps || []).length)],
+    ["Running Daemons", (s.running_daemons || []).length ? (s.running_daemons || []).join(", ") : "none"],
   ];
   document.getElementById("env-grid").innerHTML = cards.map(
     ([k, v]) => `<div class="kv"><div class="k">${{esc(k)}}</div><div class="v">${{esc(v)}}</div></div>`
@@ -448,6 +510,24 @@ async function loadDoctor() {{
     deBtn.textContent = data.desktop_entry_installed
       ? (LANG === "zh" ? "桌面图标已装 ✓" : "App Icon Installed ✓")
       : (LANG === "zh" ? "安装桌面图标" : "Install App Icon");
+  }}
+  const warnErrCount = (data.findings || []).filter(f => f.severity === "ERROR" || f.severity === "WARN").length;
+  const heroBadge = document.getElementById("hero-badge");
+  const heroDesc = document.getElementById("hero-desc");
+  if (heroBadge && heroDesc) {{
+    heroBadge.className = warnErrCount > 0 ? "pill warn" : "pill ok";
+    heroBadge.textContent = warnErrCount > 0
+      ? (LANG === "zh" ? `发现 ${{warnErrCount}} 项待优化` : `${{warnErrCount}} issue(s) found`)
+      : (LANG === "zh" ? "环境健康 ✓" : "Healthy ✓");
+    heroDesc.textContent = LANG === "zh"
+      ? `当前系统：${{s.os_name}}（${{s.desktop}} / ${{s.session_type}}），推荐方案：${{data.recommended}}。无需手敲命令，直接点按钮即可完成安装或修复。`
+      : `Detected ${{s.os_name}} (${{s.desktop}} / ${{s.session_type}}). Recommended stack: ${{data.recommended}}.`;
+  }}
+  if (data.recommended && !window.__imedocPresetInited) {{
+    window.__imedocPresetInited = true;
+    const fwEl = document.getElementById("sel-fw");
+    if (fwEl && data.recommended.startsWith("ibus")) fwEl.value = "ibus";
+    else if (fwEl && data.recommended.startsWith("fcitx5")) fwEl.value = "fcitx5";
   }}
   document.getElementById("findings-list").innerHTML = data.findings.map(f => `
     <div class="finding">
@@ -519,6 +599,91 @@ document.getElementById("btn-copy").addEventListener("click", async () => {{
   const cmd = document.getElementById("cli-cmd").textContent;
   try {{ await navigator.clipboard.writeText(cmd); document.getElementById("setup-status").textContent = "Copied!"; }}
   catch (_) {{ document.getElementById("setup-status").textContent = cmd; }}
+}});
+
+let activeJobId = null;
+let jobTimer = null;
+
+function renderJobState(job) {{
+  const box = document.getElementById("job-box");
+  box.style.display = "block";
+  const pct = job.progress_pct || 0;
+  document.getElementById("job-pct").textContent = pct + "% · " + job.status;
+  document.getElementById("job-bar").style.width = pct + "%";
+  const iconMap = {{ pending: "⏳", running: "🔄", done: "✅", skipped: "⏭️", failed: "❌", cancelled: "⛔" }};
+  document.getElementById("job-steps").innerHTML = (job.steps || []).map(st => `
+    <div class="step-item"><span>${{iconMap[st.status] || "•"}}</span><span>[${{st.index}}] ${{esc(st.description)}}</span></div>
+  `).join("");
+  const logEl = document.getElementById("job-log");
+  logEl.textContent = (job.logs || []).join("\\n");
+  logEl.scrollTop = logEl.scrollHeight;
+
+  const head = document.getElementById("job-headline");
+  const runBtn = document.getElementById("btn-run-setup");
+  const cancelBtn = document.getElementById("btn-cancel-setup");
+  const sbBtn = document.getElementById("btn-goto-sandbox");
+
+  if (job.status === "running") {{
+    head.textContent = LANG === "zh" ? "正在执行安装与配置..." : "Running setup...";
+    runBtn.disabled = true;
+    cancelBtn.style.display = "inline-block";
+    sbBtn.style.display = "none";
+  }} else {{
+    runBtn.disabled = false;
+    cancelBtn.style.display = "none";
+    activeJobId = null;
+    if (jobTimer) {{ clearInterval(jobTimer); jobTimer = null; }}
+    if (job.status === "succeeded") {{
+      head.textContent = LANG === "zh"
+        ? "安装完成 ✓" + (job.backup_id ? "（已存回滚快照 " + job.backup_id + "）" : "")
+        : "Setup succeeded ✓";
+      sbBtn.style.display = "inline-block";
+      loadDoctor();
+    }} else {{
+      head.textContent = (LANG === "zh" ? "安装未完成：" : "Setup ended: ") + (job.error || job.status);
+    }}
+  }}
+}}
+
+async function pollJob(jobId) {{
+  try {{
+    const job = await api("/api/setup/job/" + encodeURIComponent(jobId));
+    renderJobState(job);
+  }} catch (e) {{
+    document.getElementById("setup-status").textContent = "Poll error: " + e.message;
+    if (jobTimer) {{ clearInterval(jobTimer); jobTimer = null; }}
+  }}
+}}
+
+document.getElementById("btn-run-setup").addEventListener("click", async () => {{
+  const payload = {{
+    framework: document.getElementById("sel-fw").value,
+    engine: document.getElementById("sel-eng").value,
+    rime_dict: document.getElementById("sel-dict").value,
+    schema: document.getElementById("sel-schema").value,
+    mirror: document.getElementById("inp-mirror").value.trim() || "auto",
+    with_grammar: document.getElementById("chk-gram").checked,
+    apply_post_fix: document.getElementById("chk-postfix").checked,
+    lang: LANG,
+  }};
+  const st = document.getElementById("setup-status");
+  st.textContent = LANG === "zh" ? "正在启动图形化安装任务..." : "Starting setup job...";
+  try {{
+    const data = await api("/api/setup/start", "POST", payload);
+    activeJobId = data.job_id;
+    renderJobState(data.job);
+    if (jobTimer) clearInterval(jobTimer);
+    jobTimer = setInterval(() => {{ if (activeJobId) pollJob(activeJobId); }}, 600);
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+  }}
+}});
+
+document.getElementById("btn-cancel-setup").addEventListener("click", async () => {{
+  if (!activeJobId) return;
+  try {{
+    await api("/api/setup/cancel/" + encodeURIComponent(activeJobId), "POST", {{}});
+  }} catch (_) {{}}
 }});
 
 // Live IME typing sandbox telemetry
@@ -706,6 +871,55 @@ async function runDictImport(dryRun) {{
 document.getElementById("btn-dict-preview").addEventListener("click", () => runDictImport(true));
 document.getElementById("btn-dict-apply").addEventListener("click", () => runDictImport(false));
 
+document.getElementById("btn-bundle-export").addEventListener("click", async () => {{
+  const st = document.getElementById("bundle-status");
+  const out = document.getElementById("bundle-output");
+  st.textContent = "...";
+  try {{
+    const res = await api("/api/bundle/export", "POST", {{}});
+    st.textContent = res.message || "OK";
+    out.textContent = (res.files || []).join("\\n");
+    const bin = atob(res.archive_b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const blob = new Blob([arr], {{ type: "application/gzip" }});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = res.filename || "imedoc-bundle.tar.gz";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+    out.textContent = "";
+  }}
+}});
+
+async function runBundleImport(dryRun) {{
+  const fileEl = document.getElementById("bundle-file");
+  const st = document.getElementById("bundle-status");
+  const out = document.getElementById("bundle-output");
+  if (!fileEl.files || !fileEl.files.length) {{
+    st.textContent = LANG === "zh" ? "请先选择一个 .tar.gz 配置包文件。" : "Select a .tar.gz bundle first.";
+    return;
+  }}
+  st.textContent = "...";
+  try {{
+    const buf = await fileEl.files[0].arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const res = await api("/api/bundle/import", "POST", {{ archive_b64: btoa(bin), dry_run: dryRun }});
+    st.textContent = res.message || "OK";
+    out.textContent = (res.files || []).join("\\n");
+    if (!dryRun) {{ loadBackups(); loadDoctor(); }}
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+    out.textContent = "";
+  }}
+}}
+document.getElementById("btn-bundle-inspect").addEventListener("click", () => runBundleImport(true));
+document.getElementById("btn-bundle-import").addEventListener("click", () => runBundleImport(false));
+
 syncSetupVisibility();
 loadDoctor();
 previewSetup();
@@ -722,12 +936,14 @@ def create_ui_server(
     host: str = "127.0.0.1",
     port: int = 0,
     lang: str = "zh",
+    job_manager: SetupJobManager | None = None,
 ) -> tuple[ThreadingHTTPServer, str]:
     """Create a loopback-only HTTP server and return (server, csrf_token)."""
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError(f"Refusing to bind imedoc ui to non-loopback host '{host}'. Use 127.0.0.1.")
     token = secrets.token_urlsafe(24)
     html_bytes = render_ui_html(token, lang=lang).encode("utf-8")
+    jobs = job_manager or SetupJobManager()
 
     class ImedocUIHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -780,10 +996,19 @@ def create_ui_server(
                         "version": __version__,
                         "recommended": rec_id,
                         "desktop_entry_installed": is_desktop_entry_installed(home_dir=probe.home_dir),
+                        "gui_pkexec_available": has_gui_pkexec(),
                         "snapshot": snap.to_dict(),
                         "findings": [f.to_dict(lang=req_lang) for f in findings],
                     },
                 )
+                return
+            if path.startswith("/api/setup/job/"):
+                jid = path[len("/api/setup/job/") :].strip("/")
+                job_dict = jobs.get_job(jid)
+                if job_dict is None:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown job: {jid}"})
+                    return
+                self._send_json(HTTPStatus.OK, job_dict)
                 return
             if path == "/api/doctor.html":
                 snap = probe.collect()
@@ -819,12 +1044,106 @@ def create_ui_server(
                 return
             path = self.path.partition("?")[0]
             try:
-                body = self._read_json_body(max_bytes=8 * 1024 * 1024 if path == "/api/dict/import" else 65536)
+                large_limit = path in {"/api/dict/import", "/api/bundle/import"}
+                body = self._read_json_body(max_bytes=8 * 1024 * 1024 if large_limit else 65536)
             except (ValueError, UnicodeDecodeError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid JSON: {exc}"})
                 return
 
             req_lang = "en" if body.get("lang") == "en" else lang
+
+            if path == "/api/setup/start":
+                try:
+                    job, _ = jobs.start_setup_job(
+                        probe,
+                        framework=body.get("framework") or None,
+                        engine=body.get("engine") or None,
+                        rime_dict=body.get("rime_dict") or None,
+                        schema=body.get("schema") or None,
+                        mirror=body.get("mirror") or None,
+                        with_grammar=bool(body.get("with_grammar")),
+                        apply_post_fix=bool(body.get("apply_post_fix", True)),
+                        lang=req_lang,
+                    )
+                except RuntimeError as exc:
+                    self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
+                    return
+                except (PermissionError, ValueError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, {"job_id": job.job_id, "job": job.to_dict()})
+                return
+
+            if path.startswith("/api/setup/cancel/"):
+                jid = path[len("/api/setup/cancel/") :].strip("/")
+                ok = jobs.cancel_job(jid)
+                self._send_json(HTTPStatus.OK if ok else HTTPStatus.NOT_FOUND, {"cancelled": ok, "job_id": jid})
+                return
+
+            if path == "/api/bundle/export":
+                with tempfile.TemporaryDirectory() as td:
+                    out_file = Path(td) / "imedoc-bundle.tar.gz"
+                    try:
+                        _, entries = export_bundle(out_file, home_dir=probe.home_dir)
+                    except ValueError as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                    raw = out_file.read_bytes()
+                ts = datetime.now(timezone.utc).strftime("%Y%m%d")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "filename": f"imedoc-bundle-{ts}.tar.gz",
+                        "file_count": len(entries),
+                        "files": [e.relpath for e in entries],
+                        "archive_b64": base64.b64encode(raw).decode("ascii"),
+                        "message": f"已打包 {len(entries)} 个个人配置文件（{len(raw) / 1024.0:.1f} KB，含 SHA-256 清单）",
+                    },
+                )
+                return
+
+            if path == "/api/bundle/import":
+                b64 = str(body.get("archive_b64") or "").strip()
+                dry_run = bool(body.get("dry_run"))
+                if not b64:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "archive_b64 is required"})
+                    return
+                try:
+                    raw = base64.b64decode(b64)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid base64: {exc}"})
+                    return
+                with tempfile.TemporaryDirectory() as td:
+                    arc = Path(td) / "upload.tar.gz"
+                    arc.write_bytes(raw)
+                    try:
+                        manifest, verified = inspect_bundle(arc)
+                        if dry_run:
+                            self._send_json(
+                                HTTPStatus.OK,
+                                {
+                                    "dry_run": True,
+                                    "file_count": len(verified),
+                                    "files": sorted(verified),
+                                    "message": f"SHA-256 校验通过（imedoc v{manifest.get('imedoc_version')}，共 {len(verified)} 个文件）",
+                                },
+                            )
+                            return
+                        bid, written = import_bundle(arc, home_dir=probe.home_dir, dry_run=False, reload_runtime=True)
+                    except (FileNotFoundError, ValueError) as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "dry_run": False,
+                        "backup_id": bid,
+                        "file_count": len(written),
+                        "files": [str(p) for p in written],
+                        "message": f"已无损导入 {len(written)} 个配置文件（原机快照：{bid}）",
+                    },
+                )
+                return
 
             if path == "/api/theme/apply":
                 snap = probe.collect()

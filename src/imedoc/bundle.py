@@ -144,23 +144,26 @@ def inspect_bundle(bundle_path: Path) -> tuple[dict[str, Any], dict[str, bytes]]
     members_data: dict[str, bytes] = {}
     manifest: dict[str, Any] | None = None
 
-    with tarfile.open(bundle_path, "r:*") as tf:
-        for member in tf.getmembers():
-            if not member.isfile() or member.issym() or member.islnk():
-                raise ValueError(f"Refusing non-regular archive entry: {member.name}")
-            if not _is_safe_relpath(member.name):
-                raise ValueError(f"Refusing unsafe archive path: {member.name}")
-            extracted = tf.extractfile(member)
-            if extracted is None:
-                continue
-            raw = extracted.read()
-            if member.name == "manifest.json":
-                manifest = json.loads(raw.decode("utf-8"))
-            elif member.name.startswith("files/"):
-                rel = member.name[len("files/") :]
-                if not _is_safe_relpath(rel):
-                    raise ValueError(f"Refusing unsafe bundle file path: {rel}")
-                members_data[rel] = raw
+    try:
+        with tarfile.open(bundle_path, "r:*") as tf:
+            for member in tf.getmembers():
+                if not member.isfile() or member.issym() or member.islnk():
+                    raise ValueError(f"Refusing non-regular archive entry: {member.name}")
+                if not _is_safe_relpath(member.name):
+                    raise ValueError(f"Refusing unsafe archive path: {member.name}")
+                extracted = tf.extractfile(member)
+                if extracted is None:
+                    continue
+                raw = extracted.read()
+                if member.name == "manifest.json":
+                    manifest = json.loads(raw.decode("utf-8"))
+                elif member.name.startswith("files/"):
+                    rel = member.name[len("files/") :]
+                    if not _is_safe_relpath(rel):
+                        raise ValueError(f"Refusing unsafe bundle file path: {rel}")
+                    members_data[rel] = raw
+    except (tarfile.TarError, json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+        raise ValueError(f"Invalid imedoc bundle archive: {exc}") from exc
 
     if manifest is None:
         raise ValueError("Invalid imedoc bundle: missing manifest.json.")

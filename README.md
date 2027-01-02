@@ -11,7 +11,9 @@
 
 [中文文档 (README_ZH.md)](https://github.com/haonan-ai/imedoc/blob/main/README_ZH.md) · [PyPI](https://pypi.org/project/imedoc/) · [Releases (.deb / .pyz)](https://github.com/haonan-ai/imedoc/releases) · [Discussions](https://github.com/haonan-ai/imedoc/discussions) · [Companion: `crispdesk` (HiDPI & CJK Font Doctor)](https://github.com/haonan-ai/crispdesk)
 
-![imedoc terminal workflow demo](https://raw.githubusercontent.com/haonan-ai/imedoc/main/assets/demo.svg)
+![imedoc local Web UI workbench](https://raw.githubusercontent.com/haonan-ai/imedoc/main/assets/ui-workbench.png)
+
+![imedoc Fcitx5 themes and Sogou .scel dictionary importer](https://raw.githubusercontent.com/haonan-ai/imedoc/main/assets/ui-themes.png)
 
 ---
 
@@ -39,10 +41,13 @@ sudo apt install ./imedoc_<version>_all.deb
 # Option B (Arch / CachyOS / Manjaro): Build & install natively from the Release PKGBUILD
 curl -fsSLO https://github.com/haonan-ai/imedoc/releases/latest/download/PKGBUILD && makepkg -si
 
-# Option C (Zero-pip user-local installer, auto-falls back to China mirrors & adds App Menu icon):
+# Option C (NixOS / Nix Flakes):
+nix run github:haonan-ai/imedoc -- ui
+
+# Option D (Zero-pip user-local installer, auto-falls back to China mirrors & adds App Menu icon):
 curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 
-# Option D (Python / uvx developers): Run instantly or install via pipx / uv
+# Option E (Python / uvx developers): Run instantly or install via pipx / uv
 uvx imedoc ui                  # Opens local Web UI workbench (127.0.0.1)
 uvx imedoc doctor
 pipx install imedoc            # or: uv tool install imedoc

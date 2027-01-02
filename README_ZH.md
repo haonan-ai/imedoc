@@ -11,7 +11,9 @@
 
 [English Documentation (README.md)](README.md) · [下载 .deb / .pyz](https://github.com/haonan-ai/imedoc/releases) · [社区讨论区](https://github.com/haonan-ai/imedoc/discussions) · [姊妹工具：`crispdesk`（高分屏缩放 & 中文字体医生）](https://github.com/haonan-ai/crispdesk)
 
-![imedoc 终端流程演示](assets/demo.svg)
+![imedoc 本地可视化工作台（开箱体检与一键入口）](assets/ui-workbench.png)
+
+![imedoc Fcitx5 极简皮肤实时预览与搜狗 .scel 词库无损迁移](assets/ui-themes.png)
 
 ---
 
@@ -39,10 +41,13 @@ sudo apt install ./imedoc_<version>_all.deb
 # 方式 B（Arch / CachyOS / Manjaro 原生打包安装）：下载 Release 的 PKGBUILD 一键构建安装（含菜单图标）
 curl -fsSLO https://github.com/haonan-ai/imedoc/releases/latest/download/PKGBUILD && makepkg -si
 
-# 方式 C（一行命令免 pip 用户态安装：自动探活国内镜像容错 + 自动添加应用菜单图标）：
+# 方式 C（NixOS / Nix Flakes 用户）：
+nix run github:haonan-ai/imedoc -- ui
+
+# 方式 D（一行命令免 pip 用户态安装：自动探活国内镜像容错 + 自动添加应用菜单图标）：
 curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 
-# 方式 D（开发者 / uvx 免安装体验）：
+# 方式 E（开发者 / uvx 免安装体验）：
 uvx imedoc ui                  # 直接打开纯本地可视化工作台（含实时打字验真沙盒）
 uvx imedoc doctor
 pipx install imedoc            # 或：uv tool install imedoc

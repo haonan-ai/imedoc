@@ -2,6 +2,18 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.24.0] - 2027-01-02
+
+### Added
+- **Zero-Terminal Graphical Setup Runner (`src/imedoc/job_runner.py` + `imedoc ui`)**: Added 1-click in-UI installation directly inside the Setup Wizard tab with single-prompt Polkit (`pkexec`) privilege batching (collapsing consecutive `apt`/`pacman`/`dnf`/`zypper` steps into ONE native OS password prompt via `shlex.join`), live progress bar, step checklist, real-time streaming log viewer, automatic China-mirror fallback on clone/download failure, post-setup auto-fix for 34 desktop apps, SHA-256 pre-setup snapshot, concurrency guard (`409 Conflict`), and cancellation (`POST /api/setup/cancel/<id>`).
+- **Beginner Quick-Action Hero Card & UI Cross-Machine Bundle Export/Import**: Upgraded `imedoc ui` with a guided quick-action header banner (auto-syncing recommended framework) and 1-click browser `.tar.gz` bundle export/inspect/import (`POST /api/bundle/export`, `POST /api/bundle/import`) right inside the Snapshots & Migration tab.
+- **NixOS / Home Manager Native Flake (`flake.nix`)**: Enables zero-setup `nix run github:haonan-ai/imedoc` (including SVG icon & `.desktop` app launcher).
+- **Visual Documentation**: Added clean 2× DPI screenshots of the local `imedoc ui` workbench and Fcitx5 theme / Sogou `.scel` importer directly in `README.md` and `README_ZH.md`.
+
+### Fixed
+- **Corrupt Archive Error Handling (`src/imedoc/bundle.py`)**: Wrapped `tarfile.TarError` and JSON decode errors in `inspect_bundle()` into clean `ValueError` diagnostics (HTTP `400` in Web UI, exit `1` in CLI).
+- **UI Layout Polish (`src/imedoc/webui.py`)**: Fixed `<a class="btn">` button styling on light theme, aligned all 4 Fcitx5 theme preview cards cleanly along the bottom edge, and balanced the environment summary grid to 6 symmetrical cards.
+
 ## [0.23.0] - 2027-01-02
 
 ### Added
