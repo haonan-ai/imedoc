@@ -211,6 +211,7 @@ def create_ui_server(
                     include_autostart=False,
                     include_profile=False,
                     include_behavior=False,
+                    include_daemon=False,
                 )
                 pending_by_fname = {a.target_path.name: a for a in pending_actions}
                 rows = []
@@ -444,6 +445,7 @@ def create_ui_server(
                     include_autostart=False,
                     include_profile=False,
                     include_behavior=False,
+                    include_daemon=False,
                     only_apps={app_id},
                 )
                 if not actions:
@@ -724,7 +726,9 @@ def create_ui_server(
             if path in {"/api/fix/preview", "/api/fix/apply"}:
                 snap = probe.collect()
                 cat = str(body.get("category") or "").strip().lower()
-                if cat in {"env", "autostart", "profile", "behavior", "app"}:
+                if cat == "apps":
+                    cat = "app"
+                if cat in {"env", "autostart", "profile", "behavior", "app", "daemon"}:
                     actions = plan_fixes(
                         snap,
                         include_env=(cat == "env"),
@@ -732,6 +736,7 @@ def create_ui_server(
                         include_profile=(cat == "profile"),
                         include_behavior=(cat == "behavior"),
                         include_apps=(cat == "app"),
+                        include_daemon=(cat == "daemon"),
                     )
                     gnome_changed, gnome_cmd = (False, "")
                 elif cat == "gnome-sources":

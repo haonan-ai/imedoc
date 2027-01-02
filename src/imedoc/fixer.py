@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -22,6 +23,17 @@ NoDisplay=true
 """
 
 MANAGED_ENV_FILENAME = "60-imedoc.conf"
+
+GNOME_IBUS_DROPIN_REL = Path(
+    ".config/systemd/user/org.freedesktop.IBus.session.GNOME.service.d/imedoc-fcitx5.conf"
+)
+
+GNOME_IBUS_DROPIN_CONTENT = """# Managed by imedoc — prevent GNOME IBus daemon from crash-looping when Fcitx5 is active.
+# Fcitx5 natively serves org.freedesktop.IBus & org.freedesktop.portal.IBus via libibusfrontend.so.
+# Reversible via `imedoc restore` or deleting this drop-in and running `systemctl --user daemon-reload`.
+[Unit]
+ConditionPathExists=!/usr/bin/fcitx5
+"""
 
 CJK_FCITX5_IMS = {"rime", "pinyin", "shuangpin", "wbx", "wbpy", "mozc", "anthy", "skk", "hangul", "chewing", "jyutping"}
 
@@ -260,6 +272,7 @@ def plan_fixes(
     include_apps: bool = True,
     include_profile: bool = True,
     include_behavior: bool = True,
+    include_daemon: bool = True,
     fcitx5_im_name: str | None = None,
 ) -> list[FileFixAction]:
     """Compute a deterministic, idempotent list of user-local FileFixActions."""
@@ -412,6 +425,29 @@ def plan_fixes(
                 )
             )
 
+    # 2.8 Stop GNOME's org.freedesktop.IBus.session.GNOME.service crash-loop under Fcitx5 via user drop-in
+    if (
+        include_daemon
+        and fw == "fcitx5"
+        and snapshot.desktop == "gnome"
+        and "fcitx5" in snapshot.running_daemons
+        and "ibus" in snapshot.running_daemons
+    ):
+        dropin_file = home / GNOME_IBUS_DROPIN_REL
+        orig_dropin = dropin_file.read_text(encoding="utf-8", errors="replace") if dropin_file.is_file() else None
+        if orig_dropin != GNOME_IBUS_DROPIN_CONTENT:
+            actions.append(
+                FileFixAction(
+                    action_id="daemon:gnome-ibus-dropin",
+                    category="daemon",
+                    target_path=dropin_file,
+                    description_en="Add user-level systemd drop-in to stop GNOME IBus daemon from crash-looping while Fcitx5 is active",
+                    description_zh="写入用户态 systemd 条件覆盖（ConditionPathExists=!/usr/bin/fcitx5），停止 GNOME 后台 ibus-daemon 崩溃循环",
+                    original_content=orig_dropin,
+                    new_content=GNOME_IBUS_DROPIN_CONTENT,
+                )
+            )
+
     # 3. User-local .desktop overrides for CJK-sensitive desktop apps
     if include_apps:
         user_apps_dir = home / ".local/share/applications"
@@ -496,6 +532,7 @@ def apply_fixes(
     written: list[Path] = []
     touched_apps = False
     touched_fcitx5 = False
+    touched_daemon = False
     for act in actions:
         act.target_path.parent.mkdir(parents=True, exist_ok=True)
         act.target_path.write_text(act.new_content, encoding="utf-8")
@@ -504,6 +541,8 @@ def apply_fixes(
             touched_apps = True
         if act.category in {"profile", "behavior"}:
             touched_fcitx5 = True
+        if act.category == "daemon":
+            touched_daemon = True
 
     if refresh_desktop_db and touched_apps:
         user_apps_dir = home / ".local/share/applications"
@@ -517,7 +556,7 @@ def apply_fixes(
         except OSError:
             pass
 
-    if refresh_desktop_db and touched_fcitx5:
+    if refresh_desktop_db and touched_fcitx5 and home.resolve() == Path.home().resolve():
         try:
             subprocess.run(
                 ["fcitx5-remote", "-r"],
@@ -527,5 +566,15 @@ def apply_fixes(
             )
         except OSError:
             pass
+
+    if refresh_desktop_db and touched_daemon and home.resolve() == Path.home().resolve() and shutil.which("systemctl"):
+        for scmd in (
+            ["systemctl", "--user", "daemon-reload"],
+            ["systemctl", "--user", "stop", "org.freedesktop.IBus.session.GNOME.service"],
+        ):
+            try:
+                subprocess.run(scmd, capture_output=True, timeout=5, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
 
     return backup_id, snap_dir, written

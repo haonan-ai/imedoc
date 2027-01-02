@@ -141,26 +141,45 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
 
     # IME002: Dual IME framework conflict (running daemons or im-config mismatch)
     if "fcitx5" in snapshot.running_daemons and "ibus" in snapshot.running_daemons:
-        sug_en = (
-            "Keep only one daemon active, run `imedoc fix`, and log out/in."
-            if no_im_config
-            else "Commit to one framework via `im-config -n fcitx5` (or `im-config -n ibus`) and log out/in."
-        )
-        sug_zh = (
-            "仅保留单一框架守护进程，运行 `imedoc fix` 并注销重新登录。"
-            if no_im_config
-            else "通过 `im-config -n fcitx5`（或 `im-config -n ibus`）明确单一框架并注销重新登录。"
-        )
+        gnome_fcitx5_auto = fw == "fcitx5" and snapshot.desktop == "gnome"
+        if gnome_fcitx5_auto:
+            sug_en = (
+                "Run `imedoc fix` to install a user-level systemd drop-in (`ConditionPathExists=!/usr/bin/fcitx5`) "
+                "and immediately stop `org.freedesktop.IBus.session.GNOME.service` (zero sudo, fully reversible)."
+            )
+            sug_zh = (
+                "运行 `imedoc fix`（或点击界面「立即修复」）即可写入用户态 systemd 条件覆盖并立即停止 "
+                "`org.freedesktop.IBus.session.GNOME.service` 冲突循环（免 sudo，随时可撤销）。"
+            )
+        else:
+            sug_en = (
+                "Keep only one daemon active, run `imedoc fix`, and log out/in."
+                if no_im_config
+                else "Commit to one framework via `im-config -n fcitx5` (or `im-config -n ibus`) and log out/in."
+            )
+            sug_zh = (
+                "仅保留单一框架守护进程，运行 `imedoc fix` 并注销重新登录。"
+                if no_im_config
+                else "通过 `im-config -n fcitx5`（或 `im-config -n ibus`）明确单一框架并注销重新登录。"
+            )
         findings.append(
             Finding(
                 code="IME002",
                 severity="ERROR",
                 title_en="Both Fcitx5 and IBus daemons are running simultaneously",
                 title_zh="Fcitx5 与 IBus 守护进程同时运行（框架冲突）",
-                detail_en="Running both `fcitx5` and `ibus-daemon` causes hotkey hijacking, input focus resets, and disappearing candidate boxes.",
-                detail_zh="同时运行 `fcitx5` 与 `ibus-daemon` 会互相抢占键盘焦点，导致快捷键失效或候选框闪烁消失。",
+                detail_en=(
+                    "Running both `fcitx5` and `ibus-daemon` causes hotkey hijacking, input focus resets, and "
+                    "on Ubuntu GNOME triggers an endless 90s restart crash-loop in `org.freedesktop.IBus.session.GNOME.service`."
+                ),
+                detail_zh=(
+                    "同时运行 `fcitx5` 与 `ibus-daemon` 会互相抢占焦点或导致候选框异常；在 Ubuntu GNOME 上 "
+                    "`org.freedesktop.IBus.session.GNOME.service` 还会因为抢不到 D-Bus 总线每 90 秒无限超时重启。"
+                ),
                 suggestion_en=sug_en,
                 suggestion_zh=sug_zh,
+                auto_fixable=gnome_fcitx5_auto,
+                fix_category="daemon" if gnome_fcitx5_auto else "",
             )
         )
     elif not no_im_config and snapshot.is_installed("fcitx5") and snapshot.im_config_active == "ibus":
@@ -1339,9 +1358,6 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 unpatched_snaps.append(sf)
 
             if unpatched_snaps:
-                from .apps import match_app_rule
-
-                tracked_unpatched = [sf for sf in unpatched_snaps if match_app_rule(sf) is not None]
                 snap_preview = ", ".join(unpatched_snaps[:5])
                 more = f" (+{len(unpatched_snaps) - 5})" if len(unpatched_snaps) > 5 else ""
                 findings.append(
@@ -1352,25 +1368,25 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                         title_zh=f"严格 Snap 沙箱应用在 Fcitx5 下需要 IBus 门户桥接修复（{snap_preview}{more}）",
                         detail_en=(
                             f"Found {len(unpatched_snaps)} unpatched strict Snap app(s) ({snap_preview}{more}). "
-                            "Ubuntu's `gnome-42-2204`/`gnome-46-2404` Snap runtimes do not bundle Fcitx5's `im-fcitx5.so` "
+                            "Ubuntu's Snap runtimes do not bundle Fcitx5's `im-fcitx5.so` "
                             "(only legacy Fcitx 4 `im-fcitx.so` without portal support, and no GTK 4 Fcitx module), while Snap AppArmor permits "
                             "`org.freedesktop.portal.IBus` (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`) handled natively by Fcitx5's `libibusfrontend.so`."
                         ),
                         detail_zh=(
                             f"检测到 {len(unpatched_snaps)} 个未适配的严格 Snap 沙箱应用（{snap_preview}{more}）。"
-                            "Ubuntu 的 `gnome-42-2204`/`gnome-46-2404` 运行时未打包 Fcitx5 的 `im-fcitx5.so`（仅含旧版 Fcitx 4 插件且无 GTK 4 模块），"
+                            "Ubuntu 的 Snap 运行时未打包 Fcitx5 的 `im-fcitx5.so`（仅含旧版 Fcitx 4 插件且无 GTK 4 模块），"
                             "但 Snap AppArmor 原生放行 `org.freedesktop.portal.IBus`，可通过 `GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1` 桥接到 Fcitx5 内置的 `libibusfrontend.so`。"
                         ),
                         suggestion_en=(
-                            "Run `imedoc fix` to auto-patch tracked Snap launchers (Firefox/Chromium/Obsidian/Slack/Discord/Brave/GIMP) with "
-                            "`GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1` (ensure `ibus-daemon` is not also running); for untracked or strict Qt Snaps that still fail, install native `.deb` / Flatpak builds."
+                            "Run `imedoc fix` (or click Fix in `imedoc ui`) to auto-patch all strict Snap launchers with "
+                            "`GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1` via Fcitx5's built-in IBus portal (fully reversible)."
                         ),
                         suggestion_zh=(
-                            "运行 `imedoc fix` 可自动为 Firefox/Chromium/Obsidian/Slack/Discord/Brave/GIMP 等严格 Snap 注入 "
-                            "`GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1` 走 Fcitx5 IBus 门户桥接（同时需确保没有残留 `ibus-daemon` 抢占总线）；少数严格 Qt Snap 如仍失效建议换装原生 `.deb` / Flatpak。"
+                            "运行 `imedoc fix`（或点击界面「立即修复」）即可自动为这些严格 Snap 应用写入 "
+                            "`GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1` 走 Fcitx5 内置 IBus 门户桥接（支持一键撤销）。"
                         ),
-                        auto_fixable=bool(tracked_unpatched),
-                        fix_category="apps" if tracked_unpatched else "",
+                        auto_fixable=True,
+                        fix_category="apps",
                     )
                 )
 

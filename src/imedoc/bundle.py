@@ -162,6 +162,7 @@ def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
         ".config/autostart/fcitx5.desktop",
         ".config/environment.d/60-imedoc.conf",
         ".config/environment.d/90-imedoc-ime.conf",
+        ".config/systemd/user/org.freedesktop.IBus.session.GNOME.service.d/imedoc-fcitx5.conf",
     ):
         _add(home / rel)
     conf_dir = home / ".config/fcitx5/conf"

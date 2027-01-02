@@ -839,6 +839,51 @@ class SystemProbe:
                     snap_confinement=snap_conf,
                 )
             )
+
+        # Dynamically include any other user-facing strict-confinement Snap GUI app
+        # (e.g. LosslessCut, Spotify, Telegram, DBeaver) so IME035 can auto-fix all strict Snaps.
+        seen_fnames = {a.desktop_filename for a in apps}
+        snap_dir = self._sys_path("/var/lib/snapd/desktop/applications")
+        for sf in self._detect_snap_desktop_apps():
+            if sf in seen_fnames:
+                continue
+            sys_path = snap_dir / sf
+            user_path = (user_dir / sf) if (user_dir / sf).is_file() else None
+            active_path = user_path or sys_path
+            if not active_path.is_file():
+                continue
+            try:
+                content = active_path.read_text(encoding="utf-8", errors="replace")
+                if _is_hidden_desktop_entry(content):
+                    continue
+                exec_lines = extract_exec_lines(content)
+            except OSError:
+                continue
+            if not exec_lines:
+                continue
+            display_name = ""
+            for raw in content.splitlines():
+                s = raw.strip()
+                if s.startswith("Name="):
+                    display_name = s.split("=", 1)[1].strip()
+                    break
+            snap_slug = sf.split("_", 1)[0].strip().lower() or sf.removesuffix(".desktop").lower()
+            apps.append(
+                InstalledApp(
+                    app_id=f"snap-{snap_slug}",
+                    display_name=display_name or snap_slug.title(),
+                    category="snap",
+                    desktop_filename=sf,
+                    system_path=sys_path if sys_path.is_file() else None,
+                    user_path=user_path,
+                    active_path=active_path,
+                    exec_lines=exec_lines,
+                    is_snap=True,
+                    snap_confinement="strict",
+                )
+            )
+            seen_fnames.add(sf)
+
         return apps
 
     def _infer_graphical_session_from_gdm(self, os_id: str, desktop: str) -> str | None:

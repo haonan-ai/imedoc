@@ -388,12 +388,18 @@ def resolve_app_patch_spec(
     desktop = snapshot.desktop
     is_strict_snap = app.is_snap and app.snap_confinement != "classic"
 
-    if app.category == "gtk":
+    if app.category in {"gtk", "snap"}:
         # Native .deb/RPM/Arch/Flatpak GTK apps work with host IM modules directly;
-        # only strict Snap GTK apps (e.g. Ubuntu Firefox/GIMP Snaps) under Fcitx5 on X11 or GNOME Wayland
-        # need Fcitx5's IBus portal bridge (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`) because Ubuntu's
-        # gnome-42-2204/gnome-46-2404 Snap runtimes do not bundle Fcitx5's portal-capable GTK IM module.
-        if is_strict_snap and fw == "fcitx5" and (session == "x11" or (desktop == "gnome" and session == "wayland")):
+        # strict Snap apps (e.g. Firefox/GIMP/LosslessCut/any user strict Snap) under Fcitx5 on X11,
+        # GNOME Wayland, or when GTK_IM_MODULE=fcitx is forced need Fcitx5's IBus portal bridge
+        # (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`) because Ubuntu's Snap runtimes do not bundle
+        # Fcitx5's portal-capable IM module.
+        gtk_im_forces_fcitx = any(
+            occ.key == "GTK_IM_MODULE" and "fcitx" in occ.value.lower() for occ in snapshot.env_occurrences
+        ) or ("fcitx" in snapshot.process_env.get("GTK_IM_MODULE", "").lower())
+        if is_strict_snap and fw == "fcitx5" and (
+            session == "x11" or (desktop == "gnome" and session == "wayland") or gtk_im_forces_fcitx
+        ):
             spec = ExecPatchSpec(
                 env_vars={
                     "GTK_IM_MODULE": "ibus",
@@ -403,7 +409,7 @@ def resolve_app_patch_spec(
             )
             return (
                 spec,
-                f"Strict Snap GTK app {app.display_name} routes through Fcitx5's built-in IBus D-Bus portal (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`).",
+                f"Strict Snap app {app.display_name} routes through Fcitx5's built-in IBus D-Bus portal (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`).",
                 f"严格沙箱 Snap 应用 {app.display_name} 通过 `GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1` 走 Fcitx5 内置 IBus 门户桥接（绕开 Snap 运行时缺少 Fcitx5 插件问题）。",
             )
         return None, "", ""

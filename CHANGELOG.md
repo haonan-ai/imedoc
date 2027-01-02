@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.36.0] - 2027-01-02
+
+### Added
+- **Zero-Sudo Auto-Fix for Ubuntu GNOME `ibus-daemon` Crash-Loop (`IME002`, `fixer.py`, `doctor.py`, `backup.py`, `bundle.py`)**:
+  - When Fcitx5 is active on GNOME while `org.freedesktop.IBus.session.GNOME.service` repeatedly fails to claim `org.freedesktop.IBus` and crash-loops every 90s, `imedoc fix` / Web UI now writes a user-level systemd drop-in (`~/.config/systemd/user/org.freedesktop.IBus.session.GNOME.service.d/imedoc-fcitx5.conf` with `ConditionPathExists=!/usr/bin/fcitx5`), reloads systemd, and immediately stops the conflicting IBus unit — 100% user-space, zero `sudo`, and fully reversible via `imedoc restore` or Toast Undo.
+- **Generic Strict-Snap Auto-Discovery & One-Click Portal Bridge (`IME035`, `probe.py`, `apps.py`, `doctor.py`)**:
+  - Dynamically discovers any non-system user strict-confinement Snap GUI app (such as `LosslessCut`, `Spotify`, `Telegram`, `DBeaver`, etc., not just the 42 curated apps) so every strict Snap appears in `imedoc apps` / Web UI `应用兼容` and auto-fixes in one click with `GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1 XMODIFIERS=@im=fcitx`, clearing `IME035` cleanly.
+
 ## [0.35.1] - 2027-01-02
 
 ### Fixed
