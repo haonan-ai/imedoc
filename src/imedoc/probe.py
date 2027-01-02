@@ -777,6 +777,52 @@ class SystemProbe:
                         stale = []
                     for sf in stale:
                         markers.append(f"rime-needs-deploy:{sf}")
+            # Detect ghost/nested Rime schemas declared in default.custom.yaml / default.yaml
+            # (root cause of typing showing only underlined Latin letters with no Chinese candidates)
+            declared_schemas: list[str] = []
+            for cfg_name in ("default.custom.yaml", "default.yaml"):
+                cfg_path = d / cfg_name
+                if not cfg_path.is_file():
+                    continue
+                try:
+                    cfg_raw = cfg_path.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                for ln in cfg_raw.splitlines():
+                    stripped = ln.strip()
+                    if not stripped or stripped.startswith("#"):
+                        continue
+                    m_sc = re.match(r"^-?\s*schema\s*:\s*([A-Za-z0-9_.-]+)\s*(?:#.*)?$", stripped)
+                    if m_sc:
+                        sid = m_sc.group(1)
+                        if sid not in declared_schemas:
+                            declared_schemas.append(sid)
+                if declared_schemas:
+                    break
+            if declared_schemas:
+                sys_rime_dir = Path("/usr/share/rime-data")
+                sys_rime_exists = sys_rime_dir.is_dir()
+                builtin_fallback = {"luna_pinyin", "luna_pinyin_simp", "luna_pinyin_tw", "terra_pinyin", "bopomofo", "cangjie5", "stroke"}
+                for sid in declared_schemas:
+                    schema_fname = f"{sid}.schema.yaml"
+                    if (d / schema_fname).is_file():
+                        continue
+                    if sys_rime_exists and (sys_rime_dir / schema_fname).is_file():
+                        continue
+                    if not sys_rime_exists and sid in builtin_fallback:
+                        continue
+                    nested_subdir: str | None = None
+                    try:
+                        for child in sorted(d.iterdir()):
+                            if child.is_dir() and child.name not in {"build", "sync"} and (child / schema_fname).is_file():
+                                nested_subdir = child.name
+                                break
+                    except OSError:
+                        pass
+                    if nested_subdir:
+                        markers.append(f"rime-nested-schema:{sid}:{nested_subdir}")
+                    else:
+                        markers.append(f"rime-missing-schema:{sid}")
             if not markers and names:
                 markers.append("custom-or-default")
             result[fw] = markers

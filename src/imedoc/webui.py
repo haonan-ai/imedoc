@@ -6,11 +6,17 @@ import base64
 import hmac
 import importlib.resources
 import json
+import os
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -194,6 +200,18 @@ def create_ui_server(
             if path == "/":
                 self._send_headers(HTTPStatus.OK, "text/html; charset=utf-8", len(html_bytes))
                 self._safe_write(html_bytes)
+                return
+            if path == "/api/health":
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "app": "imedoc",
+                        "version": __version__,
+                        "pid": os.getpid(),
+                        "home_dir": str(probe.home_dir),
+                    },
+                )
                 return
             if path == "/api/status":
                 snap = probe.collect()
@@ -843,6 +861,20 @@ def create_ui_server(
                 )
                 return
 
+            if path == "/api/shutdown":
+                if jobs.active_job_id() is not None:
+                    self._send_json(
+                        HTTPStatus.CONFLICT,
+                        {"error": "A setup job is currently running. Cancel or wait for it to finish before stopping."},
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "stopping": True})
+                threading.Thread(
+                    target=lambda: (time.sleep(0.12), server.shutdown()),
+                    daemon=True,
+                ).start()
+                return
+
             if path == "/api/restore":
                 bid = str(body.get("backup_id") or "").strip()
                 if not bid:
@@ -865,6 +897,107 @@ def create_ui_server(
     return server, token
 
 
+def ui_state_path(home_dir: Path) -> Path:
+    """Return the per-user loopback UI single-instance state file path."""
+    return home_dir / ".cache" / "imedoc" / "ui-server.json"
+
+
+def _probe_running_ui(
+    home_dir: Path,
+    *,
+    require_same_version: bool = True,
+) -> dict[str, Any] | None:
+    """Check if an existing `imedoc ui` instance for `home_dir` is alive and healthy."""
+    state_file = ui_state_path(home_dir)
+    if not state_file.is_file():
+        return None
+    try:
+        info = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict):
+        return None
+    host = str(info.get("host") or "")
+    port = info.get("port")
+    if host not in {"127.0.0.1", "localhost", "::1"} or not isinstance(port, int) or port <= 0:
+        return None
+    url = f"http://{host}:{port}/api/health"
+    try:
+        with urllib.request.urlopen(url, timeout=0.5) as resp:
+            if resp.status != 200:
+                return None
+            health = json.loads(resp.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    if not isinstance(health, dict) or not health.get("ok") or health.get("app") != "imedoc":
+        return None
+    if str(health.get("home_dir") or "") != str(home_dir):
+        return None
+    if require_same_version and str(health.get("version") or "") != __version__:
+        return None
+    return {
+        "host": host,
+        "port": port,
+        "url": f"http://{host}:{port}/",
+        "pid": health.get("pid"),
+        "version": health.get("version"),
+    }
+
+
+def _write_ui_state(home_dir: Path, host: str, port: int) -> Path:
+    state_file = ui_state_path(home_dir)
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "host": host,
+        "port": port,
+        "pid": os.getpid(),
+        "version": __version__,
+        "home_dir": str(home_dir),
+    }
+    state_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    try:
+        state_file.chmod(0o600)
+    except OSError:
+        pass
+    return state_file
+
+
+def _cleanup_ui_state(home_dir: Path) -> None:
+    state_file = ui_state_path(home_dir)
+    if not state_file.is_file():
+        return
+    try:
+        info = json.loads(state_file.read_text(encoding="utf-8"))
+        if isinstance(info, dict) and info.get("pid") == os.getpid():
+            state_file.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
+def stop_running_ui(home_dir: Path) -> dict[str, Any]:
+    """Stop a running background `imedoc ui` instance for `home_dir` cleanly via SIGTERM."""
+    running = _probe_running_ui(home_dir, require_same_version=False)
+    if not running:
+        ui_state_path(home_dir).unlink(missing_ok=True)
+        return {"stopped": False, "reason": "not_running"}
+    pid = running.get("pid")
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid():
+        return {"stopped": False, "reason": "invalid_pid"}
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        ui_state_path(home_dir).unlink(missing_ok=True)
+        return {"stopped": False, "reason": "not_running"}
+    except PermissionError as exc:
+        return {"stopped": False, "reason": str(exc)}
+    for _ in range(25):
+        time.sleep(0.1)
+        if _probe_running_ui(home_dir, require_same_version=False) is None:
+            ui_state_path(home_dir).unlink(missing_ok=True)
+            return {"stopped": True, "pid": pid, "url": running["url"]}
+    return {"stopped": True, "pid": pid, "url": running["url"], "pending": True}
+
+
 def serve_ui(
     probe: SystemProbe,
     *,
@@ -872,15 +1005,41 @@ def serve_ui(
     port: int = 0,
     lang: str = "zh",
     open_browser: bool = True,
+    single_instance: bool = True,
 ) -> int:
-    """Start the local Web UI until interrupted with Ctrl+C."""
+    """Start the local Web UI until interrupted with Ctrl+C, SIGTERM, or /api/shutdown."""
+    if port == 0 and single_instance:
+        existing = _probe_running_ui(probe.home_dir, require_same_version=True)
+        if existing:
+            url = existing["url"]
+            msg = (
+                f"检测到已在运行的 imedoc 界面（PID {existing['pid']}），直接复用：{url}"
+                if lang == "zh"
+                else f"Reusing already-running imedoc UI (PID {existing['pid']}): {url}"
+            )
+            print(msg, flush=True)
+            if open_browser:
+                webbrowser.open(url)
+            return 0
+
     server, _ = create_ui_server(probe, host=host, port=port, lang=lang)
     bound_port = server.server_address[1]
     url = f"http://{host}:{bound_port}/"
+    record_state = port == 0 and single_instance
+    if record_state:
+        _write_ui_state(probe.home_dir, host, bound_port)
+
+    prev_sigterm = None
+    if threading.current_thread() is threading.main_thread():
+        def _handle_sigterm(_signum: int, _frame: Any) -> None:
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+
     msg = (
-        f"imedoc 本地可视化界面已启动：{url}\n按 Ctrl+C 退出（仅监听本机回环地址，零外网请求）。"
+        f"imedoc 本地可视化界面已启动：{url}\n按 Ctrl+C 或点界面左下角「退出面板」即可停止（仅监听本机回环地址，零外网请求）。"
         if lang == "zh"
-        else f"imedoc local Web UI running at: {url}\nPress Ctrl+C to stop (loopback-only, zero external requests)."
+        else f"imedoc local Web UI running at: {url}\nPress Ctrl+C or click Quit Panel to stop (loopback-only, zero external requests)."
     )
     print(msg, flush=True)
     if open_browser:
@@ -890,5 +1049,9 @@ def serve_ui(
     except KeyboardInterrupt:
         pass
     finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
         server.server_close()
+        if record_state:
+            _cleanup_ui_state(probe.home_dir)
     return 0

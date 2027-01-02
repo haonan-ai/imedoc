@@ -55,7 +55,7 @@ from .tuner import (
     plan_tune_actions,
     update_rime_dictionary,
 )
-from .webui import serve_ui
+from .webui import serve_ui, stop_running_ui
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -265,6 +265,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--lang", choices=("en", "zh"), default=argparse.SUPPRESS, help="UI initial language (en|zh).")
     p_ui.add_argument("--port", type=int, default=0, help="Local port on 127.0.0.1 (0 picks an available port automatically).")
     p_ui.add_argument("--no-open", action="store_true", help="Do not auto-open the system web browser.")
+    p_ui.add_argument("--stop", action="store_true", help="Stop an existing background `imedoc ui` instance cleanly.")
+    p_ui.add_argument("--new-instance", action="store_true", help="Start a fresh UI server instead of reusing an active instance.")
 
     # desktop-entry
     p_de = sub.add_parser("desktop-entry", help="Install or remove the XDG App Menu shortcut ('imedoc 输入法医生') for launching `imedoc ui`.")
@@ -709,12 +711,29 @@ def cmd_setup(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
 
 
 def cmd_ui(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    if getattr(args, "stop", False):
+        res = stop_running_ui(probe.home_dir)
+        if res.get("stopped"):
+            msg = (
+                f"已停止后台 imedoc 面板（PID {res.get('pid')}）。"
+                if lang == "zh"
+                else f"Stopped background imedoc UI (PID {res.get('pid')})."
+            )
+        else:
+            msg = (
+                "当前没有正在运行的后台 imedoc 面板。"
+                if lang == "zh"
+                else "No running background imedoc UI instance found."
+            )
+        print(msg)
+        return 0
     return serve_ui(
         probe,
         host="127.0.0.1",
         port=args.port,
         lang=lang,
         open_browser=not args.no_open,
+        single_instance=not getattr(args, "new_instance", False),
     )
 
 

@@ -821,7 +821,7 @@ def apply_gnome_input_sources(
     dry_run: bool = False,
 ) -> tuple[bool, str]:
     """Update GNOME org.gnome.desktop.input-sources via gsettings if needed."""
-    if snapshot.desktop != "gnome":
+    if snapshot.desktop != "gnome" or not snapshot.gnome_input_sources:
         return False, ""
     desired = compute_gnome_input_sources(snapshot.gnome_input_sources, framework)
     if desired == snapshot.gnome_input_sources:

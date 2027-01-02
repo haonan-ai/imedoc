@@ -1456,6 +1456,64 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 )
             )
 
+    # IME038: Rime default.custom.yaml / default.yaml references missing or nested schema files (underlined letters, no Chinese)
+    nested_schemas: list[tuple[str, str, str]] = []
+    missing_schemas: list[tuple[str, str]] = []
+    for rfw, markers in snapshot.rime_dirs.items():
+        if fw in {"fcitx5", "ibus"} and rfw != fw:
+            continue
+        for mk in markers:
+            if mk.startswith("rime-nested-schema:"):
+                parts = mk.split(":", 2)
+                if len(parts) == 3:
+                    nested_schemas.append((rfw, parts[1], parts[2]))
+            elif mk.startswith("rime-missing-schema:"):
+                missing_schemas.append((rfw, mk.split(":", 1)[1]))
+    if nested_schemas:
+        rfw0, sid0, sub0 = nested_schemas[0]
+        rbase = "~/.local/share/fcitx5/rime" if rfw0 == "fcitx5" else "~/.config/ibus/rime"
+        redeploy_cmd = "fcitx5-remote -r" if rfw0 == "fcitx5" else "ibus restart"
+        findings.append(
+            Finding(
+                code="IME038",
+                severity="ERROR",
+                title_en=f"Rime dictionary extracted into a nested subfolder (`{sub0}/{sid0}.schema.yaml`) — Rime ignores subfolders",
+                title_zh=f"Rime 词库多套了一层子目录（`{sub0}/{sid0}.schema.yaml`），会导致打字只出英文下划线不出汉字",
+                detail_en=(
+                    f"`default.custom.yaml` enables `{sid0}`, but `{sid0}.schema.yaml` sits inside `{rbase}/{sub0}/` "
+                    "instead of the Rime root directory. librime does not scan subdirectories recursively, so typing falls back to raw underlined letters."
+                ),
+                detail_zh=(
+                    f"配置启用了 `{sid0}`，但 `{sid0}.schema.yaml` 被放在了子目录 `{rbase}/{sub0}/` 里而不是 Rime 根目录。"
+                    "Rime 引擎不会递归扫描子目录，因此打拼音时只会出现英文字母下划线、弹不出汉字候选框。"
+                ),
+                suggestion_en=f"Move files from `{rbase}/{sub0}/` up into `{rbase}/` (or re-run `imedoc setup --apply`) and redeploy (`{redeploy_cmd}`).",
+                suggestion_zh=f"把 `{rbase}/{sub0}/` 里的全部文件移回 `{rbase}/` 根目录（或直接运行 `imedoc setup --apply`），再重新部署（`{redeploy_cmd}`）。",
+            )
+        )
+    elif missing_schemas:
+        rfw0 = missing_schemas[0][0]
+        miss_names = ", ".join(sid for _, sid in missing_schemas[:4])
+        rbase = "~/.local/share/fcitx5/rime" if rfw0 == "fcitx5" else "~/.config/ibus/rime"
+        findings.append(
+            Finding(
+                code="IME038",
+                severity="ERROR",
+                title_en=f"Rime config enables missing schema(s) ({miss_names}) — causes underlined letters with no Chinese candidates",
+                title_zh=f"Rime 配置引用了不存在的输入方案（{miss_names}），会导致打字只出下划线不出汉字",
+                detail_en=(
+                    f"`default.custom.yaml` / `default.yaml` lists schema(s) `{miss_names}`, but no matching `*.schema.yaml` "
+                    f"exists in `{rbase}` or `/usr/share/rime-data`. Incomplete downloads or typos in `schema_list` leave Rime unable to output Chinese."
+                ),
+                detail_zh=(
+                    f"`default.custom.yaml` / `default.yaml` 声明了方案 `{miss_names}`，但 `{rbase}` 与系统目录 `/usr/share/rime-data` "
+                    "里都找不到对应的 `*.schema.yaml` 文件（常见于词库克隆/解压中断或方案名拼写错误），导致打字只出字母不出汉字。"
+                ),
+                suggestion_en="Run `imedoc setup --apply` to cleanly install rime-ice / Wanxiang schemas, or fix the schema name in `default.custom.yaml`.",
+                suggestion_zh="运行 `imedoc setup --apply`（或在图形界面「安装与迁移」页）一键补齐雾凇/万象词库，或检查 `default.custom.yaml` 中的方案名称。",
+            )
+        )
+
     if not findings:
         findings.append(
             Finding(

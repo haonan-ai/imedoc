@@ -50,6 +50,7 @@ const I18N = {
     nav_tools: "实用工具",
     nav_sandbox: "打字测试",
     nav_advanced: "进阶排障",
+    btn_quit_ui: "退出面板",
     local_only: "纯本地 · 零联网",
     btn_rescan: "重新体检",
     st_sys: "桌面系统",
@@ -211,6 +212,7 @@ const I18N = {
     nav_tools: "Utilities",
     nav_sandbox: "Typing Test",
     nav_advanced: "Advanced Forensics",
+    btn_quit_ui: "Quit Panel",
     local_only: "Local only · Offline",
     btn_rescan: "Rescan",
     st_sys: "Desktop",
@@ -1596,6 +1598,33 @@ function boot() {
       showToast(e.message, "err");
     }
   });
+
+  // Graceful local UI shutdown (prevents orphan background processes from App Menu launches)
+  const quitBtn = document.getElementById("btn-quit-ui");
+  if (quitBtn) {
+    quitBtn.addEventListener("click", async () => {
+      quitBtn.disabled = true;
+      try {
+        await api("/api/shutdown", "POST", {});
+        const title = LANG === "zh" ? "imedoc 本地面板已安全关闭" : "imedoc local panel stopped";
+        const sub = LANG === "zh"
+          ? "后台服务已干净退出，可以直接关闭此浏览器标签页；随时可从应用菜单或终端 imedoc ui 重新打开。"
+          : "The background server exited cleanly. You can safely close this browser tab and reopen imedoc anytime.";
+        document.body.innerHTML = `
+          <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg);color:var(--text);">
+            <div class="card" style="max-width:440px;text-align:center;padding:32px 28px;">
+              <div class="brand-logo" style="margin:0 auto 14px;">文</div>
+              <h2 style="margin:0 0 8px;font-size:18px;">${esc(title)}</h2>
+              <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.65;">${esc(sub)}</p>
+            </div>
+          </div>
+        `;
+      } catch (e) {
+        quitBtn.disabled = false;
+        showToast(e.message, "err");
+      }
+    });
+  }
 
   // Overview buttons
   document.getElementById("btn-rescan").addEventListener("click", async () => {

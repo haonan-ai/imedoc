@@ -2,6 +2,17 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.38.0] - 2027-01-02
+
+### Added
+- **Rime Nested / Missing Schema Detector (`IME038`, `probe.py`, `doctor.py`)**: Parses `default.custom.yaml` / `default.yaml` `schema_list` entries and checks whether each `<schema>.schema.yaml` exists in the Rime root or `/usr/share/rime-data/`. Catches both missing schemas and the common nested-subfolder extraction trap (e.g. `rime/rime-ice/rime_ice.schema.yaml`), which causes typing to output only underlined Latin letters with no Chinese candidates.
+- **Desktop Single-Instance UI Lifecycle & Graceful Quit (`webui.py`, `cli.py`, `ui_assets/`)**:
+  - `imedoc ui` now records a `0600` loopback state file (`~/.cache/imedoc/ui-server.json`) and reuses an already-running same-version instance via `GET /api/health` when launched repeatedly from the desktop App Menu (preventing orphan background processes; override with `--new-instance`).
+  - Added CSRF-protected `POST /api/shutdown` (refuses with `409 Conflict` while a graphical setup job is running), `imedoc ui --stop`, `SIGTERM` cleanup, and a bilingual **Quit Panel / 退出面板** button in the sidebar footer.
+
+### Fixed
+- **GNOME Empty `input-sources` Ghost Auto-Fix Count (`tuner.py`)**: `apply_gnome_input_sources()` now returns `(False, "")` when `gsettings` reports no `org.gnome.desktop.input-sources` entries (e.g. uninitialized dconf or sandboxed sessions), preventing the Web UI Overview banner from remaining stuck at `1 auto-fixable issue` after applying all fixes.
+
 ## [0.37.2] - 2027-01-02
 
 ### Fixed
