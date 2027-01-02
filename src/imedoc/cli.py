@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
-from .bundle import export_bundle, import_bundle, inspect_bundle
+from .bundle import export_bundle, import_bundle, inspect_bundle, sync_rime_userdb
 from .desktop_entry import install_user_desktop_entry, remove_user_desktop_entry
 from .dict_import import (
     export_user_dicts,
@@ -315,6 +315,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bexp = bun_sub.add_parser("export", help="Export personal Fcitx5/Rime configs, themes, custom dicts & app fixes to .tar.gz.")
     _add_lang(p_bexp)
     p_bexp.add_argument("archive", type=Path, help="Destination .tar.gz archive path.")
+    p_bexp.add_argument(
+        "--sync-rime",
+        action="store_true",
+        help="Run `rime_dict_manager -s` first to flush Rime learned word frequencies into portable sync/*/*.userdb.txt before bundling.",
+    )
     p_binsp = bun_sub.add_parser("inspect", help="Verify SHA-256 integrity and list files inside a bundle archive.")
     _add_lang(p_binsp)
     p_binsp.add_argument("archive", type=Path, help="Bundle .tar.gz archive path.")
@@ -335,6 +340,10 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_lang(p_dr)
     p_dr.add_argument("slug", help="Dictionary slug (e.g. imedoc_sogou_terms or sogou_terms).")
     p_dr.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+    p_ds = dict_sub.add_parser("sync", help="Flush Rime LevelDB learned word frequencies into portable sync/*/*.userdb.txt via rime_dict_manager -s.")
+    _add_lang(p_ds)
+    p_ds.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+    p_ds.add_argument("--json", action="store_true")
 
     # phrase (manage Rime custom_phrase.txt shortcuts)
     p_ph = sub.add_parser("phrase", help="Manage quick text-expansion shortcuts in Rime custom_phrase.txt.")
@@ -859,7 +868,11 @@ def cmd_bundle(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     action = args.bundle_action
     try:
         if action == "export":
-            out_path, entries = export_bundle(args.archive, home_dir=probe.home_dir)
+            out_path, entries = export_bundle(
+                args.archive,
+                home_dir=probe.home_dir,
+                sync_rime=bool(getattr(args, "sync_rime", False)),
+            )
             total_kb = sum(e.size for e in entries) / 1024.0
             if lang == "zh":
                 print(f"已导出跨机输入法配置包：{out_path}（{len(entries)} 个文件，{total_kb:.1f} KB，含 SHA-256 校验清单）")
@@ -1103,6 +1116,28 @@ def cmd_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             if lang == "zh"
             else f"Removed {removed_path.name} (backup snapshot: {bid})"
         )
+        return 0
+
+    if args.dict_action == "sync":
+        synced = sync_rime_userdb(home_dir=probe.home_dir, framework=args.framework)
+        if args.json:
+            print(json.dumps(synced, indent=2, ensure_ascii=False))
+            return 0
+        if not synced:
+            print(
+                "未发现可同步的 Rime 个人词频文件（*.userdb.txt）。"
+                if lang == "zh"
+                else "No portable Rime user frequency dumps (*.userdb.txt) found."
+            )
+            return 0
+        total_entries = sum(int(it["entries"]) for it in synced)
+        print(
+            f"已同步 Rime 个人打字词频（共 {len(synced)} 个文件，{total_entries} 条学习词频，可直接随 `imedoc bundle export` 跨机迁移）："
+            if lang == "zh"
+            else f"Synced Rime learned word frequencies ({len(synced)} file(s), {total_entries} entries, ready for `imedoc bundle export`):"
+        )
+        for it in synced:
+            print(f"  - [{it['framework']}] {it['relpath']} ({it['entries']} entries)")
         return 0
     return 0
 

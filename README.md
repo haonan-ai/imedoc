@@ -91,8 +91,9 @@ imedoc phrase add yx me@example.com
 imedoc status
 imedoc live
 
-# Export & restore your personal IME setup across machines (SHA-256 verified)
-imedoc bundle export my-ime-backup.tar.gz
+# Export & restore your personal IME setup + Rime learned word frequencies across machines (SHA-256 verified)
+imedoc dict sync
+imedoc bundle export my-ime-backup.tar.gz --sync-rime
 imedoc bundle import my-ime-backup.tar.gz
 
 # Keep Rime dictionary up to date later (preserves your custom phrases & settings)

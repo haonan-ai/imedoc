@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.33.0] - 2027-01-02
+
+### Added
+- **Lock-Safe Rime Personal Word-Frequency Sync & Cross-Machine Migration (`imedoc dict sync`, `imedoc bundle export --sync-rime`, `imedoc ui`)**:
+  - Added `sync_rime_userdb()` in `src/imedoc/bundle.py` and `imedoc dict sync [--framework fcitx5|ibus] [--json]` to dump Rime LevelDB learned word frequencies into portable `sync/*/*.userdb.txt` files via `rime_dict_manager -s`.
+  - Automatically falls back to a lock-safe shadow copy (`*.userdb/` sans `LOCK` into a temporary staging dir) when a live `fcitx5`/`ibus` daemon holds the LevelDB `LOCK` (`Resource temporarily unavailable`), capturing the latest learned frequencies without stopping or restarting the active input method.
+  - Updated `collect_bundle_paths()`, `export_bundle(..., sync_rime=True)`, `import_bundle()`, and `imedoc ui` (`POST /api/bundle/export`) to package `sync/*/*.userdb.txt` (never clobbering destination `installation.yaml`) and automatically merge imported frequencies into the target machine's LevelDB via `rime_dict_manager -r`.
+
 ## [0.32.0] - 2027-01-02
 
 ### Fixed

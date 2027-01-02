@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,6 +45,101 @@ def _is_safe_relpath(relpath: str) -> bool:
         return False
     parts = Path(relpath).parts
     return bool(parts) and all(p not in {"", ".", ".."} for p in parts)
+
+
+def _count_userdb_entries(path: Path) -> int:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return 0
+    return sum(1 for ln in lines if ln.strip() and not ln.lstrip().startswith("#"))
+
+
+def _sync_rime_via_shadow_copy(mgr: str, rdir: Path) -> bool:
+    """Fallback when live fcitx5/ibus holds LevelDB LOCK: snapshot *.userdb (sans LOCK) into a temp dir and dump."""
+    userdbs = [p for p in rdir.glob("*.userdb") if p.is_dir() and not p.is_symlink()]
+    if not userdbs:
+        return False
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "rime"
+        tmp.mkdir()
+        inst = rdir / "installation.yaml"
+        if inst.is_file() and not inst.is_symlink():
+            shutil.copy2(inst, tmp / "installation.yaml")
+        existing_sync = rdir / "sync"
+        if existing_sync.is_dir() and not existing_sync.is_symlink():
+            shutil.copytree(existing_sync, tmp / "sync", symlinks=False)
+        for udb in userdbs:
+            shutil.copytree(udb, tmp / udb.name, ignore=shutil.ignore_patterns("LOCK"), symlinks=False)
+        try:
+            proc = subprocess.run([mgr, "-s"], cwd=str(tmp), capture_output=True, timeout=20, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if proc.returncode != 0:
+            return False
+        copied = False
+        for dumped in sorted(tmp.glob("sync/*/*.userdb.txt")):
+            if not dumped.is_file():
+                continue
+            rel = dumped.relative_to(tmp)
+            dest = rdir / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp_dest = dest.with_suffix(".userdb.txt.tmp")
+            tmp_dest.write_bytes(dumped.read_bytes())
+            tmp_dest.replace(dest)
+            copied = True
+        return copied
+
+
+def sync_rime_userdb(home_dir: Path | None = None, *, framework: str | None = None) -> list[dict[str, Any]]:
+    """Flush Rime LevelDB user dictionaries to portable sync/*/*.userdb.txt via rime_dict_manager -s."""
+    home = (home_dir or Path.home()).resolve()
+    targets = (
+        ("fcitx5", home / ".local/share/fcitx5/rime"),
+        ("ibus", home / ".config/ibus/rime"),
+    )
+    mgr = shutil.which("rime_dict_manager")
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    for fw, rdir in targets:
+        if framework and fw != framework:
+            continue
+        if not rdir.is_dir():
+            continue
+        synced_now = False
+        if mgr:
+            try:
+                proc = subprocess.run(
+                    [mgr, "-s"],
+                    cwd=str(rdir),
+                    capture_output=True,
+                    timeout=20,
+                    check=False,
+                )
+                synced_now = proc.returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                synced_now = False
+            if not synced_now:
+                synced_now = _sync_rime_via_shadow_copy(mgr, rdir)
+        for pattern in ("sync/*/*.userdb.txt", "*.userdb.txt"):
+            for p in sorted(rdir.glob(pattern)):
+                if not p.is_file() or p.is_symlink():
+                    continue
+                key = str(p.resolve())
+                if key in seen:
+                    continue
+                seen.add(key)
+                results.append(
+                    {
+                        "framework": fw,
+                        "path": str(p),
+                        "relpath": p.resolve().relative_to(home).as_posix(),
+                        "entries": _count_userdb_entries(p),
+                        "synced_now": synced_now,
+                    }
+                )
+    return results
 
 
 def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
@@ -83,12 +179,12 @@ def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
         for p in sorted(pinyin_dicts_dir.glob("imedoc_*.dict")):
             _add(p)
 
-    # 3. User-owned Rime configs, imported dicts & custom phrases (skip upstream git dicts & build/)
+    # 3. User-owned Rime configs, imported dicts, custom phrases & synced learned frequencies (skip upstream git dicts & build/)
     for rime_rel in (".local/share/fcitx5/rime", ".config/ibus/rime"):
         rdir = home / rime_rel
         if not rdir.is_dir():
             continue
-        for pattern in ("*.custom.yaml", "imedoc_*.dict.yaml", "custom_phrase.txt", "*.userdb.txt"):
+        for pattern in ("*.custom.yaml", "imedoc_*.dict.yaml", "custom_phrase.txt", "*.userdb.txt", "sync/*/*.userdb.txt"):
             for p in sorted(rdir.glob(pattern)):
                 _add(p)
 
@@ -114,9 +210,16 @@ def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
     return found
 
 
-def export_bundle(output_path: Path, home_dir: Path | None = None) -> tuple[Path, list[BundleFileEntry]]:
+def export_bundle(
+    output_path: Path,
+    home_dir: Path | None = None,
+    *,
+    sync_rime: bool = False,
+) -> tuple[Path, list[BundleFileEntry]]:
     """Package portable user IME configs into a SHA-256 verified .tar.gz archive."""
     home = (home_dir or Path.home()).resolve()
+    if sync_rime:
+        sync_rime_userdb(home_dir=home)
     files = collect_bundle_paths(home_dir=home)
     if not files:
         raise ValueError("No personal IME configuration files found to export.")
@@ -228,6 +331,7 @@ def import_bundle(
     backup_id, _ = create_backup(targets, tag="bundle-import", home_dir=home)
     written: list[Path] = []
     rime_dirs: set[Path] = set()
+    userdb_restores: list[tuple[Path, Path]] = []
     touched_fcitx5 = False
 
     for rel in sorted(verified):
@@ -241,8 +345,26 @@ def import_bundle(
             touched_fcitx5 = True
         if dest.parent.name == "rime" and dest.name.endswith((".yaml", ".txt")):
             rime_dirs.add(dest.parent)
+        if dest.name.endswith(".userdb.txt"):
+            for anc in dest.parents:
+                if anc.name == "rime":
+                    rime_dirs.add(anc)
+                    userdb_restores.append((anc, dest))
+                    break
 
     if reload_runtime:
+        if userdb_restores and shutil.which("rime_dict_manager"):
+            for rdir, txt_path in userdb_restores:
+                try:
+                    subprocess.run(
+                        ["rime_dict_manager", "-r", str(txt_path)],
+                        cwd=str(rdir),
+                        capture_output=True,
+                        timeout=20,
+                        check=False,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
         if rime_dirs and shutil.which("rime_deployer"):
             for rdir in sorted(rime_dirs):
                 build_dir = rdir / "build"

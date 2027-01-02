@@ -527,8 +527,14 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
   <section class="panel" id="panel-restore">
     <div class="card">
       <strong>跨机输入法配置一键打包与恢复（SHA-256 校验，换电脑/重装系统神器）</strong>
-      <p class="sub">仅打包个人 Fcitx5/Rime 配置、自定义词库、极简皮肤与应用修复覆盖（不含大体积上游词库）；导入前自动备份本机原配置，随时可回滚。</p>
-      <div class="row" style="margin-top:10px;">
+      <p class="sub">仅打包个人 Fcitx5/Rime 配置、已同步的个人打字词频（`sync/*/*.userdb.txt`）、自定义词库、极简皮肤与应用修复覆盖（不含大体积上游词库）；导入时自动合并词频并提前备份本机原配置，随时可回滚。</p>
+      <div class="row" style="margin-top:10px;align-items:center;">
+        <label style="display:flex;flex-direction:row;align-items:center;gap:6px;min-width:auto;">
+          <input id="bundle-sync-rime" type="checkbox" checked style="width:auto;">
+          <span>导出前同步 Rime 个人打字词频 (`rime_dict_manager -s`)</span>
+        </label>
+      </div>
+      <div class="row" style="margin-top:8px;">
         <button class="btn" id="btn-bundle-export" type="button">一键导出配置包 (.tar.gz)</button>
         <label><span>选择要导入的 `.tar.gz` 配置包</span>
           <input id="bundle-file" type="file" accept=".gz,.tar.gz,.tgz">
@@ -1232,7 +1238,8 @@ document.getElementById("btn-bundle-export").addEventListener("click", async () 
   const out = document.getElementById("bundle-output");
   st.textContent = "...";
   try {{
-    const res = await api("/api/bundle/export", "POST", {{}});
+    const syncRime = Boolean(document.getElementById("bundle-sync-rime")?.checked);
+    const res = await api("/api/bundle/export", "POST", {{ sync_rime: syncRime }});
     st.textContent = res.message || "OK";
     out.textContent = (res.files || []).join("\\n");
     const bin = atob(res.archive_b64);
@@ -1490,10 +1497,11 @@ def create_ui_server(
                 return
 
             if path == "/api/bundle/export":
+                sync_rime = bool(body.get("sync_rime"))
                 with tempfile.TemporaryDirectory() as td:
                     out_file = Path(td) / "imedoc-bundle.tar.gz"
                     try:
-                        _, entries = export_bundle(out_file, home_dir=probe.home_dir)
+                        _, entries = export_bundle(out_file, home_dir=probe.home_dir, sync_rime=sync_rime)
                     except ValueError as exc:
                         self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                         return
