@@ -17,8 +17,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Bytecode syntax check
-        run: python3 -m compileall -q src tests scripts
+      - name: Bytecode & shell syntax check
+        run: |
+          python3 -m compileall -q src tests scripts
+          bash -n install.sh
+          bash -n packaging/aur/PKGBUILD
       - name: Static lint check (ruff)
         if: matrix.python-version == '3.12'
         run: |
@@ -39,3 +42,52 @@ jobs:
           python3 scripts/build_deb.py
           dpkg-deb -I dist/imedoc_*.deb
           dpkg-deb -c dist/imedoc_*.deb
+
+  distro-smoke:
+    name: Real Multi-Distro Container Smoke (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ["ubuntu:24.04", "archlinux:latest", "fedora:41"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build .deb for Ubuntu container install test
+        if: matrix.distro == 'ubuntu:24.04'
+        run: python3 scripts/build_deb.py
+      - name: Run real container smoke test on Ubuntu 24.04 (.deb install + CLI)
+        if: matrix.distro == 'ubuntu:24.04'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ubuntu:24.04 bash -euo pipefail -c '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq ./dist/imedoc_*_all.deb
+            test -f /usr/share/applications/imedoc.desktop
+            test -f /usr/share/icons/hicolor/scalable/apps/imedoc.svg
+            imedoc --version
+            imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"snapshot\"][\"pkg_manager\"]==\"apt\"; print(\"UBUNTU OK:\", d[\"snapshot\"][\"os_name\"])"
+            imedoc doctor --format sarif | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"version\"]==\"2.1.0\""
+            imedoc setup --dry-run > /dev/null
+            imedoc theme --list --json | python3 -c "import json,sys; assert len(json.load(sys.stdin))>=4"
+          '
+      - name: Run real container smoke test on Arch Linux (pacman plan + PKGBUILD check)
+        if: matrix.distro == 'archlinux:latest'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -euo pipefail -c '
+            pacman -Sy --noconfirm --needed python > /dev/null
+            bash -n packaging/aur/PKGBUILD
+            PYTHONPATH=src python3 -m imedoc --version
+            PYTHONPATH=src python3 -m imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"snapshot\"][\"pkg_manager\"]==\"pacman\"; print(\"ARCH OK:\", d[\"snapshot\"][\"os_name\"])"
+            PYTHONPATH=src python3 -m imedoc setup --dry-run | grep -q "pacman -S"
+            PYTHONPATH=src python3 -m imedoc theme --list > /dev/null
+          '
+      - name: Run real container smoke test on Fedora 41 (dnf plan + CLI)
+        if: matrix.distro == 'fedora:41'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work fedora:41 bash -euo pipefail -c '
+            PYTHONPATH=src python3 -m imedoc --version
+            PYTHONPATH=src python3 -m imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"snapshot\"][\"pkg_manager\"]==\"dnf\"; print(\"FEDORA OK:\", d[\"snapshot\"][\"os_name\"])"
+            PYTHONPATH=src python3 -m imedoc setup --dry-run | grep -q "dnf install"
+            PYTHONPATH=src python3 -m imedoc theme --list > /dev/null
+          '

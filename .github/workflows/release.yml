@@ -22,14 +22,18 @@ jobs:
         env:
           PYTHONPATH: src
         run: |
+          bash -n install.sh
+          bash -n packaging/aur/PKGBUILD
           ruff check src tests scripts
           python3 -m unittest discover -s tests -v
-      - name: Build release artifacts (.deb, .pyz, wheel, sdist, SHA256SUMS)
+      - name: Build release artifacts (.deb, .pyz, wheel, sdist, AUR PKGBUILD/.SRCINFO, SHA256SUMS)
         run: |
           python3 scripts/build_zipapp.py
           python3 scripts/build_deb.py
           python3 -m build
-          (cd dist && sha256sum imedoc_*.deb imedoc.pyz imedoc-*.whl imedoc-*.tar.gz > SHA256SUMS.txt)
+          SDIST_FILE=$(ls dist/imedoc-*.tar.gz | head -n 1)
+          python3 scripts/build_aur.py --out-dir dist --sdist "${SDIST_FILE}"
+          (cd dist && sha256sum imedoc_*.deb imedoc.pyz imedoc-*.whl imedoc-*.tar.gz PKGBUILD .SRCINFO > SHA256SUMS.txt)
           ls -lh dist/
       - name: Upload Python package distributions for optional PyPI job
         uses: actions/upload-artifact@v4
@@ -43,12 +47,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist/imedoc_*.deb dist/imedoc.pyz dist/imedoc-*.whl dist/imedoc-*.tar.gz dist/SHA256SUMS.txt --clobber
+            gh release upload "${GITHUB_REF_NAME}" dist/imedoc_*.deb dist/imedoc.pyz dist/imedoc-*.whl dist/imedoc-*.tar.gz dist/PKGBUILD dist/.SRCINFO dist/SHA256SUMS.txt --clobber
           else
             gh release create "${GITHUB_REF_NAME}" \
               --title "imedoc ${GITHUB_REF_NAME}" \
               --generate-notes \
-              dist/imedoc_*.deb dist/imedoc.pyz dist/imedoc-*.whl dist/imedoc-*.tar.gz dist/SHA256SUMS.txt
+              dist/imedoc_*.deb dist/imedoc.pyz dist/imedoc-*.whl dist/imedoc-*.tar.gz dist/PKGBUILD dist/.SRCINFO dist/SHA256SUMS.txt
           fi
 
   pypi-publish:

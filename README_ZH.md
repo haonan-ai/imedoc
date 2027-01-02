@@ -36,10 +36,13 @@
 # 方式 A（Ubuntu / Debian 新手最推荐）：安装 Release 的 .deb 包，装完直接在开始菜单点开「imedoc 输入法医生」！
 sudo apt install ./imedoc_<version>_all.deb
 
-# 方式 B（一行命令免 pip 用户态安装：自动探活国内镜像容错 + 自动添加应用菜单图标）：
+# 方式 B（Arch / CachyOS / Manjaro 原生打包安装）：下载 Release 的 PKGBUILD 一键构建安装（含菜单图标）
+curl -fsSLO https://github.com/haonan-ai/imedoc/releases/latest/download/PKGBUILD && makepkg -si
+
+# 方式 C（一行命令免 pip 用户态安装：自动探活国内镜像容错 + 自动添加应用菜单图标）：
 curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 
-# 方式 C（开发者 / uvx 免安装体验）：
+# 方式 D（开发者 / uvx 免安装体验）：
 uvx imedoc ui                  # 直接打开纯本地可视化工作台（含实时打字验真沙盒）
 uvx imedoc doctor
 pipx install imedoc            # 或：uv tool install imedoc

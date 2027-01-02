@@ -1,0 +1,21 @@
+pkgbase = imedoc
+	pkgdesc = Zero-dependency Linux CJK IME doctor, setup wizard, theme & Sogou .scel dict importer, and local Web UI
+	pkgver = 0.23.0
+	pkgrel = 1
+	url = https://github.com/haonan-ai/imedoc
+	arch = any
+	license = MIT
+	makedepends = python-build
+	makedepends = python-installer
+	makedepends = python-setuptools
+	makedepends = python-wheel
+	depends = python>=3.10
+	optdepends = fcitx5: Fcitx5 input method framework
+	optdepends = fcitx5-rime: Rime engine for Fcitx5
+	optdepends = fcitx5-chinese-addons: Built-in Fcitx5 Pinyin engine
+	optdepends = ibus: IBus input method framework
+	optdepends = ibus-rime: Rime engine for IBus
+	source = https://github.com/haonan-ai/imedoc/releases/download/v0.23.0/imedoc-0.23.0.tar.gz
+	sha256sums = SKIP
+
+pkgname = imedoc

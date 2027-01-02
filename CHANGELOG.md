@@ -2,6 +2,13 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.23.0] - 2027-01-02
+
+### Added
+- **Arch / CachyOS / Manjaro Native AUR Packaging (`packaging/aur/PKGBUILD`, `.SRCINFO`, `scripts/build_aur.py`)**: Ships Arch Packaging Guidelines-compliant `PKGBUILD` and `.SRCINFO` (installing the wheel, MIT license, SVG icon, and XDG `.desktop` menu launcher), automatically generated with exact sdist `sha256sums` and attached to every GitHub Release.
+- **Real Multi-Distro Container CI Matrix (`ubuntu:24.04`, `archlinux:latest`, `fedora:41`)**: Upgraded GitHub Actions `CI` to run live Docker container end-to-end smoke checks across official Ubuntu 24.04 (real `apt-get install ./dist/imedoc_*_all.deb` + `.desktop`/SVG verification), Arch Linux (`pacman -S` plan + `PKGBUILD` syntax check), and Fedora 41 (`dnf install` plan).
+- **Complete sdist Packaging (`MANIFEST.in`)**: Ensures `assets/imedoc.svg` and bilingual docs are bundled cleanly inside source distributions for downstream distro packagers (AUR/RPM/Nix).
+
 ## [0.22.0] - 2027-01-02
 
 ### Added

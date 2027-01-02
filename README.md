@@ -36,10 +36,13 @@ Modern open-source Chinese/Japanese/Korean (CJK) input engines on Linux (`Fcitx5
 # Option A (Ubuntu / Debian beginners): Install the Release .deb — adds 'imedoc IME Doctor' to your App Menu!
 sudo apt install ./imedoc_<version>_all.deb
 
-# Option B (Zero-pip user-local installer, auto-falls back to China mirrors & adds App Menu icon):
+# Option B (Arch / CachyOS / Manjaro): Build & install natively from the Release PKGBUILD
+curl -fsSLO https://github.com/haonan-ai/imedoc/releases/latest/download/PKGBUILD && makepkg -si
+
+# Option C (Zero-pip user-local installer, auto-falls back to China mirrors & adds App Menu icon):
 curl -fsSL https://raw.githubusercontent.com/haonan-ai/imedoc/main/install.sh | bash
 
-# Option C (Python / uvx developers): Run instantly or install via pipx / uv
+# Option D (Python / uvx developers): Run instantly or install via pipx / uv
 uvx imedoc ui                  # Opens local Web UI workbench (127.0.0.1)
 uvx imedoc doctor
 pipx install imedoc            # or: uv tool install imedoc
