@@ -2,6 +2,13 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.32.0] - 2027-01-02
+
+### Fixed
+- **Complete Cross-Machine Bundle Coverage & Tar-Bomb Defense (`src/imedoc/bundle.py`)**:
+  - Fixed `collect_bundle_paths()` to bundle `~/.config/environment.d/60-imedoc.conf` (matching `imedoc fix`), `~/.config/autostart/fcitx5.desktop`, `~/.local/share/fcitx5/pinyin/dictionaries/imedoc_*.dict` (Fcitx5 built-in Pinyin binary dicts), `~/.local/share/flatpak/overrides/global`, and `IBUS_USE_PORTAL` strict-Snap `.desktop` overrides.
+  - Added a `32 MiB` decompressed tar-bomb ceiling in `inspect_bundle()`, real-`$HOME` guard on `fcitx5-remote -r` during `import_bundle()`, and adversarial binary fuzzing coverage across `.scel`, `.bdict`, and `.qpyd` parsers (`tests/test_v0320_bundle_complete_and_fuzz.py`).
+
 ## [0.31.0] - 2027-01-02
 
 ### Added

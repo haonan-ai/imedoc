@@ -17,10 +17,12 @@ from . import __version__
 from .backup import create_backup
 
 BUNDLE_FORMAT_VERSION = 1
+_BUNDLE_MAX_TOTAL_BYTES = 32 * 1024 * 1024  # 32 MiB tar-bomb safety ceiling
 _DESKTOP_IME_MARKERS = (
     "GTK_IM_MODULE",
     "QT_IM_MODULE",
     "XMODIFIERS",
+    "IBUS_USE_PORTAL",
     "--enable-wayland-ime",
     "imedoc",
 )
@@ -57,18 +59,28 @@ def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
                 seen.add(key)
                 found.append(p)
 
-    # 1. Fcitx5 core config & conf/*.conf
-    for rel in (".config/fcitx5/config", ".config/fcitx5/profile", ".config/environment.d/90-imedoc-ime.conf"):
+    # 1. Fcitx5 core config, autostart, environment.d & conf/*.conf
+    for rel in (
+        ".config/fcitx5/config",
+        ".config/fcitx5/profile",
+        ".config/autostart/fcitx5.desktop",
+        ".config/environment.d/60-imedoc.conf",
+        ".config/environment.d/90-imedoc-ime.conf",
+    ):
         _add(home / rel)
     conf_dir = home / ".config/fcitx5/conf"
     if conf_dir.is_dir():
         for p in sorted(conf_dir.glob("*.conf")):
             _add(p)
 
-    # 2. Custom imedoc Fcitx5 themes
+    # 2. Custom imedoc Fcitx5 themes & Fcitx5 built-in Pinyin imported binary dicts
     themes_dir = home / ".local/share/fcitx5/themes"
     if themes_dir.is_dir():
         for p in sorted(themes_dir.glob("imedoc-*/theme.conf")):
+            _add(p)
+    pinyin_dicts_dir = home / ".local/share/fcitx5/pinyin/dictionaries"
+    if pinyin_dicts_dir.is_dir():
+        for p in sorted(pinyin_dicts_dir.glob("imedoc_*.dict")):
             _add(p)
 
     # 3. User-owned Rime configs, imported dicts & custom phrases (skip upstream git dicts & build/)
@@ -80,7 +92,7 @@ def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
             for p in sorted(rdir.glob(pattern)):
                 _add(p)
 
-    # 4. User-local .desktop overrides containing IME flags or imedoc launcher
+    # 4. User-local .desktop overrides & Flatpak IME overrides
     apps_dir = home / ".local/share/applications"
     if apps_dir.is_dir():
         for p in sorted(apps_dir.glob("*.desktop")):
@@ -90,6 +102,14 @@ def collect_bundle_paths(home_dir: Path | None = None) -> list[Path]:
                 continue
             if any(m in text for m in _DESKTOP_IME_MARKERS):
                 _add(p)
+
+    fp_global = home / ".local/share/flatpak/overrides/global"
+    if fp_global.is_file() and not fp_global.is_symlink():
+        try:
+            if any(m in fp_global.read_text(encoding="utf-8", errors="replace") for m in _DESKTOP_IME_MARKERS):
+                _add(fp_global)
+        except OSError:
+            pass
 
     return found
 
@@ -145,16 +165,22 @@ def inspect_bundle(bundle_path: Path) -> tuple[dict[str, Any], dict[str, bytes]]
     manifest: dict[str, Any] | None = None
 
     try:
+        total_read = 0
         with tarfile.open(bundle_path, "r:*") as tf:
             for member in tf.getmembers():
                 if not member.isfile() or member.issym() or member.islnk():
                     raise ValueError(f"Refusing non-regular archive entry: {member.name}")
                 if not _is_safe_relpath(member.name):
                     raise ValueError(f"Refusing unsafe archive path: {member.name}")
+                if member.size < 0 or total_read + member.size > _BUNDLE_MAX_TOTAL_BYTES:
+                    raise ValueError("Bundle archive exceeds 32 MiB decompressed safety limit.")
                 extracted = tf.extractfile(member)
                 if extracted is None:
                     continue
-                raw = extracted.read()
+                raw = extracted.read(_BUNDLE_MAX_TOTAL_BYTES - total_read + 1)
+                total_read += len(raw)
+                if total_read > _BUNDLE_MAX_TOTAL_BYTES:
+                    raise ValueError("Bundle archive exceeds 32 MiB decompressed safety limit.")
                 if member.name == "manifest.json":
                     manifest = json.loads(raw.decode("utf-8"))
                 elif member.name.startswith("files/"):
@@ -227,7 +253,7 @@ def import_bundle(
                     timeout=30,
                     check=False,
                 )
-        if touched_fcitx5 and shutil.which("fcitx5-remote"):
+        if touched_fcitx5 and home == Path.home().resolve() and shutil.which("fcitx5-remote"):
             subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=5, check=False)
 
     return backup_id, written
