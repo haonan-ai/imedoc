@@ -529,6 +529,30 @@ class SystemProbe:
                     disabled.append(tok)
         return tuple(disabled)
 
+    def _detect_fcitx5_trigger_keys(self) -> tuple[str, ...]:
+        cfg = self.home_dir / ".config/fcitx5/config"
+        if not cfg.is_file():
+            return ()
+        keys: list[str] = []
+        in_section = False
+        try:
+            text = cfg.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ()
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.startswith("[") and stripped.endswith("]"):
+                in_section = stripped == "[Hotkey/TriggerKeys]"
+                continue
+            if in_section and "=" in stripped:
+                _, val = stripped.split("=", 1)
+                tok = val.strip()
+                if tok and tok not in keys:
+                    keys.append(tok)
+        return tuple(keys)
+
     def _detect_fcitx5_classicui_per_screen_dpi(self) -> bool | None:
         cfg = self.home_dir / ".config/fcitx5/conf/classicui.conf"
         if not cfg.is_file():
@@ -802,6 +826,7 @@ class SystemProbe:
         fcitx5_profile_ims = self._detect_fcitx5_profile_ims()
         fcitx5_active_by_default, fcitx5_share_input_state = self._detect_fcitx5_behavior()
         fcitx5_disabled_addons = self._detect_fcitx5_disabled_addons()
+        fcitx5_trigger_keys = self._detect_fcitx5_trigger_keys()
         fcitx5_classicui_per_screen_dpi = self._detect_fcitx5_classicui_per_screen_dpi()
         wayland_ozone_flags_files = self._detect_wayland_ozone_flags_files()
         gnome_input_sources = self._detect_gnome_input_sources() if desktop == "gnome" else ()
@@ -855,6 +880,7 @@ class SystemProbe:
             fcitx5_active_by_default=fcitx5_active_by_default,
             fcitx5_share_input_state=fcitx5_share_input_state,
             fcitx5_disabled_addons=fcitx5_disabled_addons,
+            fcitx5_trigger_keys=fcitx5_trigger_keys,
             fcitx5_classicui_per_screen_dpi=fcitx5_classicui_per_screen_dpi,
             wayland_ozone_flags_files=wayland_ozone_flags_files,
             gnome_input_sources=gnome_input_sources,

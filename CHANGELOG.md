@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.19.0] - 2027-01-02
+
+### Added
+- **`IME034`: Fcitx5 `Control+space` vs IDE autocomplete hotkey conflict detector**: Parses `[Hotkey/TriggerKeys]` from `~/.config/fcitx5/config` and flags `Control+space` when VS Code / Cursor / JetBrains / Windsurf / Zed / Kiro / Trae are installed, pointing directly to lossless `imedoc tune --hotkey super+space` with SHA-256 rollback.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added

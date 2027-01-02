@@ -1133,6 +1133,41 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             )
         )
 
+    # IME034: Fcitx5 Control+space trigger key clashes with IDE code-completion shortcut
+    # (IME033 reserved for open good-first-issue #2 Ghostty/Zed rule)
+    if snapshot.active_framework == "fcitx5" and any(
+        k.lower() == "control+space" for k in snapshot.fcitx5_trigger_keys
+    ):
+        ide_apps = [
+            a.display_name
+            for a in snapshot.installed_apps
+            if a.category in ("jetbrains", "ide", "editor")
+            or any(tok in a.app_id.lower() for tok in ("code", "cursor", "windsurf", "jetbrains", "idea", "pycharm", "kiro", "trae", "zed"))
+        ]
+        if ide_apps:
+            ide_preview = ", ".join(ide_apps[:3])
+            findings.append(
+                Finding(
+                    code="IME034",
+                    severity="INFO",
+                    title_en=f"Fcitx5 `Control+space` hotkey clashes with IDE autocomplete ({ide_preview})",
+                    title_zh=f"Fcitx5 的 `Control+space` 切换快捷键与 IDE 代码补全冲突（检测到 {ide_preview}）",
+                    detail_en=(
+                        "`~/.config/fcitx5/config` binds `Control+space` under `[Hotkey/TriggerKeys]`. "
+                        "In VS Code, Cursor, and JetBrains IDEs, `Ctrl+Space` is the default IntelliSense/completion trigger, "
+                        "so Fcitx5 intercepts it before the editor sees it."
+                    ),
+                    detail_zh=(
+                        "`~/.config/fcitx5/config` 的 `[Hotkey/TriggerKeys]` 当前绑定了 `Control+space`。"
+                        "在 VS Code / Cursor / JetBrains 等编辑器里 `Ctrl+Space` 默认用于触发代码补全，会被 Fcitx5 抢先拦截导致补全弹窗按不出来。"
+                    ),
+                    suggestion_en="Rebind Fcitx5 to `Super+space` safely with `imedoc tune --hotkey super+space` (preview via `--dry-run`, reversible via `imedoc restore latest`).",
+                    suggestion_zh="可运行 `imedoc tune --hotkey super+space` 无损改绑为 `Super+space`（支持 `--dry-run` 预览与 `imedoc restore latest` 一键回滚），把 `Ctrl+Space` 还给 IDE。",
+                    auto_fixable=True,
+                    fix_category="tune",
+                )
+            )
+
     if not findings:
         findings.append(
             Finding(
