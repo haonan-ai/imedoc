@@ -2,6 +2,12 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.26.0] - 2027-01-02
+
+### Added
+- **`IME033`: Ghostty & Zed Wayland/X11 CJK IME Diagnostic Rule** (contributed by `@Elementhydrogen` in PR #5, closes #2): Read-only stdlib JSONC & Ghostty config parser catching unsupported `gtk-im-module` inside `~/.config/ghostty/config`, misconfigured GTK 4 `~/.config/gtk-4.0/settings.ini`, and conflicting IM env variables in Ghostty `env =` or Zed `terminal.env` while staying silent on clean GNOME Wayland / X11 / native `text-input-v3` configs.
+- **Sogou `.scel` / Text Dict → Fcitx5 Built-in Pinyin Binary `.dict` Importer (`imedoc import-dict --mode fcitx5-pinyin` + `imedoc ui`)**: Compiles Sogou `.scel` cell dictionaries and Baidu/QQ/WeChat text exports directly into native `~/.local/share/fcitx5/pinyin/dictionaries/imedoc_*.dict` binaries via `libime_pinyindict` (with distro-aware install hints when `libime-bin`/`libime` is absent, SHA-256 rollback, and unified `imedoc dict list|remove` management alongside Rime tables).
+
 ## [0.25.0] - 2027-01-02
 
 ### Added

@@ -13,7 +13,13 @@ from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
 from .bundle import export_bundle, import_bundle, inspect_bundle
 from .desktop_entry import install_user_desktop_entry, remove_user_desktop_entry
-from .dict_import import list_imported_dicts, load_dictionary_file, plan_dict_import, remove_imported_dict
+from .dict_import import (
+    import_fcitx5_pinyin_dict,
+    list_imported_dicts,
+    load_dictionary_file,
+    plan_dict_import,
+    remove_imported_dict,
+)
 from .doctor import (
     render_doctor_html,
     render_doctor_markdown,
@@ -226,7 +232,12 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_lang(p_imp)
     p_imp.add_argument("file", type=Path, help="Path to .scel binary cell dict or UTF-8/GB18030 text dictionary.")
     p_imp.add_argument("--name", default=None, help="Optional Rime table slug (auto-derived from dict metadata/filename).")
-    p_imp.add_argument("--mode", choices=("dict", "custom-phrase"), default="dict", help="Import as full Rime .dict.yaml (default) or custom_phrase.txt.")
+    p_imp.add_argument(
+        "--mode",
+        choices=("dict", "custom-phrase", "fcitx5-pinyin"),
+        default="dict",
+        help="Import target: Rime .dict.yaml (default), Rime custom_phrase.txt, or Fcitx5 built-in Pinyin binary .dict.",
+    )
     p_imp.add_argument("--framework", choices=("fcitx5", "ibus"), default=None, help="Target Rime framework (auto-detected if omitted).")
     p_imp.add_argument("--dry-run", action="store_true", help="Preview parsed entries and diff without modifying files.")
 
@@ -658,6 +669,40 @@ def cmd_import_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> 
     snap = probe.collect()
     try:
         parsed = load_dictionary_file(args.file)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.mode == "fcitx5-pinyin":
+        try:
+            slug, dest_path, count, bid = import_fcitx5_pinyin_dict(
+                snap,
+                parsed,
+                table_name=args.name,
+                dry_run=args.dry_run,
+            )
+        except (RuntimeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if args.dry_run:
+            print(
+                f"解析成功：{parsed.name}（{count} 条有效拼音词条，将编译至 {dest_path}）\n"
+                if lang == "zh"
+                else f"Parsed: {parsed.name} ({count} entries with pinyin -> {dest_path})\n"
+            )
+            print(t("dry_run_notice", lang))
+            return 0
+        if snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
+            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
+        print(
+            f"已编译并导入 {count} 条词库至 Fcitx5 内置拼音：{dest_path}（回滚快照：{bid}）"
+            if lang == "zh"
+            else f"Compiled {count} entries into Fcitx5 Pinyin dict: {dest_path} (backup: {bid})"
+        )
+        print(t("restore_hint", lang, backup_id=bid))
+        return 0
+
+    try:
         slug, actions = plan_dict_import(
             snap,
             parsed,

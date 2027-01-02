@@ -27,6 +27,7 @@ from .desktop_entry import (
     remove_user_desktop_entry,
 )
 from .dict_import import (
+    import_fcitx5_pinyin_dict,
     list_imported_dicts,
     parse_scel_bytes,
     parse_text_dict,
@@ -397,7 +398,8 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
         <label><span>导入方式</span>
           <select id="dict-mode">
             <option value="dict">完整 Rime 词库（推荐：支持双拼与长句语法）</option>
-            <option value="custom-phrase">轻量 custom_phrase.txt 固顶短语</option>
+            <option value="fcitx5-pinyin">Fcitx5 内置拼音二进制词库（.dict，免 Rime）</option>
+            <option value="custom-phrase">轻量 Rime custom_phrase.txt 固顶短语</option>
           </select>
         </label>
       </div>
@@ -1406,12 +1408,36 @@ def create_ui_server(
                     else:
                         text_in = str(body.get("text") or "")
                         parsed = parse_text_dict(text_in, name=name)
+                    samples = [{"word": e.word, "pinyin": e.pinyin, "weight": e.weight} for e in parsed.entries[:25]]
+                    if mode == "fcitx5-pinyin":
+                        slug, dest_path, count, bid = import_fcitx5_pinyin_dict(
+                            snap, parsed, table_name=name, dry_run=dry_run
+                        )
+                        if not dry_run and snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
+                            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
+                        self._send_json(
+                            HTTPStatus.OK,
+                            {
+                                "table_name": slug,
+                                "target": "fcitx5-pinyin",
+                                "entry_count": count,
+                                "source_format": parsed.source_format,
+                                "backup_id": bid,
+                                "dest_path": str(dest_path),
+                                "samples": samples,
+                                "message": (
+                                    f"解析预览：{count} 条有效拼音词条（将编译至 Fcitx5 拼音 {dest_path.name}）"
+                                    if dry_run
+                                    else f"已编译导入 {count} 条词库至 Fcitx5 内置拼音 {dest_path.name}（快照：{bid}）"
+                                ),
+                            },
+                        )
+                        return
                     slug, actions = plan_dict_import(snap, parsed, table_name=name, mode=mode)
-                except ValueError as exc:
+                except (RuntimeError, ValueError) as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
 
-                samples = [{"word": e.word, "pinyin": e.pinyin, "weight": e.weight} for e in parsed.entries[:25]]
                 if dry_run or not actions:
                     self._send_json(
                         HTTPStatus.OK,

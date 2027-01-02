@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from imedoc.doctor import render_doctor_report, render_doctor_sarif, run_diagnostics
 from imedoc.probe import _parse_jsonc
@@ -17,17 +18,17 @@ Name=Ghostty
 Exec=/usr/bin/ghostty
 """
 
-FCITX5_HEALTHY_ARGS = dict(
-    dpkg_lines=[
+FCITX5_HEALTHY_ARGS: dict[str, Any] = {
+    "dpkg_lines": [
         "ii\tfcitx5\t5.1.7",
         "ii\tfcitx5-rime\t5.1.5",
         "ii\tfcitx5-frontend-all\t5.1.7",
         "ii\tlibrime-plugin-lua\t1.10",
         "ii\tfonts-noto-cjk\t20230817",
     ],
-    running_comms=["fcitx5"],
-    im_config_active="fcitx5",
-)
+    "running_comms": ["fcitx5"],
+    "im_config_active": "fcitx5",
+}
 
 HEALTHY_FCITX5_FILES = {
     ".config/environment.d/60-imedoc.conf": "XMODIFIERS=@im=fcitx\nQT_IM_MODULE=fcitx\n",
@@ -126,18 +127,15 @@ class TestIme033GhosttyZed(unittest.TestCase):
                 session="wayland",
                 env_files={
                     **HEALTHY_FCITX5_FILES,
-                    ".config/ghostty/config": "\n".join(
-                        [
-                            "env = GTK_IM_MODULE=fcitx5",
-                            "env = XMODIFIERS=@im=ibus",
-                            "env =",
-                            "env = GLFW_IM_MODULE=ibus",
-                            "env = XMODIFIERS=@im=fcitx",
-                            "env = SDL_IM_MODULE=fcitx5",
-                            "env = SDL_IM_MODULE=",
-                        ]
-                    )
-                    + "\n",
+                    ".config/ghostty/config": (
+                        "env = GTK_IM_MODULE=fcitx5\n"
+                        "env = XMODIFIERS=@im=ibus\n"
+                        "env =\n"
+                        "env = GLFW_IM_MODULE=ibus\n"
+                        "env = XMODIFIERS=@im=fcitx\n"
+                        "env = SDL_IM_MODULE=fcitx5\n"
+                        "env = SDL_IM_MODULE=\n"
+                    ),
                 },
                 **FCITX5_HEALTHY_ARGS,
             )

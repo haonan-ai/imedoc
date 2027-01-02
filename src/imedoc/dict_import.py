@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
+import shutil
 import struct
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -455,43 +458,131 @@ def plan_dict_import(
     return slug, actions
 
 
+def fcitx5_pinyin_dicts_dir(home_dir: Path) -> Path:
+    """Return user-local Fcitx5 built-in Pinyin custom dictionary directory."""
+    return home_dir / ".local/share/fcitx5/pinyin/dictionaries"
+
+
+def render_libime_pinyin_txt(parsed: ParsedDictionary) -> tuple[str, int]:
+    """Render parsed entries as `libime_pinyindict` text lines: `word pin'yin freq`."""
+    lines: list[str] = []
+    for e in parsed.entries:
+        word = e.word.strip()
+        if not word or any(ch.isspace() for ch in word):
+            continue
+        syls = [s for s in e.pinyin.strip().split() if s]
+        if not syls:
+            continue
+        py = "'".join(syls)
+        wt = max(1, int(e.weight))
+        lines.append(f"{word} {py} {wt}")
+    if not lines:
+        return "", 0
+    return "\n".join(lines) + "\n", len(lines)
+
+
+def import_fcitx5_pinyin_dict(
+    snapshot: SystemSnapshot,
+    parsed: ParsedDictionary,
+    *,
+    table_name: str | None = None,
+    dry_run: bool = False,
+) -> tuple[str, Path, int, str]:
+    """Compile a parsed .scel/text dictionary into a binary Fcitx5 Pinyin `.dict` via `libime_pinyindict`."""
+    from .backup import create_backup
+
+    if not parsed.entries:
+        raise ValueError("No valid dictionary entries found to import.")
+    txt_content, count = render_libime_pinyin_txt(parsed)
+    if count == 0:
+        raise ValueError("No entries with valid pinyin syllables found for Fcitx5 Pinyin.")
+
+    slug = sanitize_dict_slug(table_name or parsed.name)
+    dest_dir = fcitx5_pinyin_dicts_dir(snapshot.home_dir)
+    dest_path = dest_dir / f"{slug}.dict"
+    if dry_run:
+        return slug, dest_path, count, ""
+
+    compiler = shutil.which("libime_pinyindict")
+    if not compiler:
+        pkg_hint = {
+            "pacman": "sudo pacman -S libime",
+            "dnf": "sudo dnf install libime",
+            "zypper": "sudo zypper install libime",
+        }.get(snapshot.pkg_manager, "sudo apt install libime-bin")
+        raise RuntimeError(
+            f"`libime_pinyindict` is required to compile Fcitx5 Pinyin binary dictionaries. Install it via `{pkg_hint}`."
+        )
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    bid, _ = create_backup([dest_path], tag="import-fcitx5-pinyin", home_dir=snapshot.home_dir)
+    with tempfile.TemporaryDirectory(prefix="imedoc-libime-") as td:
+        txt_file = Path(td) / f"{slug}.txt"
+        txt_file.write_text(txt_content, encoding="utf-8")
+        proc = subprocess.run(
+            [compiler, str(txt_file), str(dest_path)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode != 0 or not dest_path.is_file():
+            err = (proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}"
+            raise RuntimeError(f"libime_pinyindict failed: {err}")
+    return slug, dest_path, count, bid
+
+
 def list_imported_dicts(
     snapshot: SystemSnapshot,
     *,
     framework: str | None = None,
 ) -> list[dict[str, object]]:
-    """List all imedoc-imported Rime dictionary tables in the active Rime directory."""
+    """List all imedoc-imported Rime (.dict.yaml) and Fcitx5 Pinyin (.dict) dictionaries."""
     fw = framework or (snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5")
     rdir = rime_user_dir(fw, snapshot.home_dir)
-    if not rdir.is_dir():
-        return []
     out: list[dict[str, object]] = []
-    for p in sorted(rdir.glob("imedoc_*.dict.yaml")):
-        if p.name == "imedoc_merged.dict.yaml":
-            continue
-        slug = p.name[: -len(".dict.yaml")]
-        text = p.read_text(encoding="utf-8", errors="replace")
-        source_line = ""
-        in_body = False
-        entries = 0
-        for ln in text.splitlines():
-            s = ln.strip()
-            if s.startswith("# Source:"):
-                source_line = s[len("# Source:") :].strip()
-            if s == "...":
-                in_body = True
+    if rdir.is_dir():
+        for p in sorted(rdir.glob("imedoc_*.dict.yaml")):
+            if p.name == "imedoc_merged.dict.yaml":
                 continue
-            if in_body and s and not s.startswith("#"):
-                entries += 1
-        out.append(
-            {
-                "slug": slug,
-                "path": str(p),
-                "entries": entries,
-                "size_bytes": p.stat().st_size,
-                "source": source_line,
-            }
-        )
+            slug = p.name[: -len(".dict.yaml")]
+            text = p.read_text(encoding="utf-8", errors="replace")
+            source_line = ""
+            in_body = False
+            entries = 0
+            for ln in text.splitlines():
+                s = ln.strip()
+                if s.startswith("# Source:"):
+                    source_line = s[len("# Source:") :].strip()
+                if s == "...":
+                    in_body = True
+                    continue
+                if in_body and s and not s.startswith("#"):
+                    entries += 1
+            out.append(
+                {
+                    "slug": slug,
+                    "target": "rime",
+                    "path": str(p),
+                    "entries": entries,
+                    "size_bytes": p.stat().st_size,
+                    "source": source_line,
+                }
+            )
+    pdir = fcitx5_pinyin_dicts_dir(snapshot.home_dir)
+    if pdir.is_dir():
+        for p in sorted(pdir.glob("imedoc_*.dict")):
+            slug = p.name[: -len(".dict")]
+            out.append(
+                {
+                    "slug": slug,
+                    "target": "fcitx5-pinyin",
+                    "path": str(p),
+                    "entries": 0,
+                    "size_bytes": p.stat().st_size,
+                    "source": "Fcitx5 Pinyin (.dict)",
+                }
+            )
     return out
 
 
@@ -500,8 +591,9 @@ def remove_imported_dict(
     slug: str,
     *,
     framework: str | None = None,
+    target: str | None = None,
 ) -> tuple[str, Path]:
-    """Safely remove an imported imedoc_*.dict.yaml table, rebuild imedoc_merged.dict.yaml, and snapshot rollback."""
+    """Safely remove an imported Rime (.dict.yaml) or Fcitx5 Pinyin (.dict) table with SHA-256 rollback."""
     from .backup import create_backup
 
     fw = framework or (snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5")
@@ -509,17 +601,27 @@ def remove_imported_dict(
     clean_slug = sanitize_dict_slug(slug)
     if clean_slug == "imedoc_merged":
         raise ValueError("Cannot remove internal wrapper table 'imedoc_merged'.")
-    target = rdir / f"{clean_slug}.dict.yaml"
-    if not target.is_file():
-        raise FileNotFoundError(f"Imported dictionary not found: {target}")
+
+    rime_target = rdir / f"{clean_slug}.dict.yaml"
+    pinyin_target = fcitx5_pinyin_dicts_dir(snapshot.home_dir) / f"{clean_slug}.dict"
+
+    if target == "fcitx5-pinyin" or (target is None and not rime_target.is_file() and pinyin_target.is_file()):
+        if not pinyin_target.is_file():
+            raise FileNotFoundError(f"Imported Fcitx5 Pinyin dictionary not found: {pinyin_target}")
+        bid, _ = create_backup([pinyin_target], tag="remove-dict", home_dir=snapshot.home_dir)
+        pinyin_target.unlink()
+        return bid, pinyin_target
+
+    if not rime_target.is_file():
+        raise FileNotFoundError(f"Imported dictionary not found: {rime_target}")
 
     merged_path = rdir / "imedoc_merged.dict.yaml"
-    backup_targets = [target]
+    backup_targets = [rime_target]
     if merged_path.is_file():
         backup_targets.append(merged_path)
     bid, _ = create_backup(backup_targets, tag="remove-dict", home_dir=snapshot.home_dir)
 
-    target.unlink()
+    rime_target.unlink()
     remaining = [
         p.name[: -len(".dict.yaml")]
         for p in sorted(rdir.glob("imedoc_*.dict.yaml"))
@@ -530,4 +632,4 @@ def remove_imported_dict(
         base_dict = {"wanxiang": "wanxiang", "rime-frost": "rime_frost"}.get(family, "rime_ice")
         merged_path.write_text(_render_merged_dict_yaml(base_dict, remaining), encoding="utf-8")
 
-    return bid, target
+    return bid, rime_target
