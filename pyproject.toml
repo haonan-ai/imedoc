@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "imedoc"
 version = "0.19.0"
 description = "Zero-dependency Linux (Ubuntu/Debian, Arch/CachyOS, Fedora/RPM & openSUSE) CJK IME doctor, smart setup, app compatibility fixer, and lossless rollback CLI."
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
   {name = "haonan-ai", email = "100451453+haonan-ai@users.noreply.github.com"}
 ]
@@ -18,7 +19,6 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: End Users/Desktop",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
