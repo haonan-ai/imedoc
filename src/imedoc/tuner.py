@@ -111,6 +111,113 @@ HOTKEY_MAP: dict[str, str] = {
     "alt+space": "Alt+space",
 }
 
+SHIFT_BEHAVIOR_CHOICES: tuple[str, ...] = ("commit_code", "inline_ascii", "clear", "noop")
+
+FUZZY_PINYIN_RULES: dict[str, tuple[str, ...]] = {
+    "zh-z": ("derive/^zh/z/", "derive/^z([^h])/zh$1/"),
+    "ch-c": ("derive/^ch/c/", "derive/^c([^h])/ch$1/"),
+    "sh-s": ("derive/^sh/s/", "derive/^s([^h])/sh$1/"),
+    "l-n": ("derive/^l/n/", "derive/^n/l/"),
+    "f-h": ("derive/^f/h/", "derive/^h/f/"),
+    "an-ang": ("derive/ang$/an/", "derive/an$/ang/"),
+    "en-eng": ("derive/eng$/en/", "derive/en$/eng/"),
+    "in-ing": ("derive/ing$/in/", "derive/in$/ing/"),
+}
+
+_FUZZY_ALIASES: dict[str, str] = {
+    "zh-z": "zh-z",
+    "z-zh": "zh-z",
+    "ch-c": "ch-c",
+    "c-ch": "ch-c",
+    "sh-s": "sh-s",
+    "s-sh": "sh-s",
+    "l-n": "l-n",
+    "n-l": "l-n",
+    "f-h": "f-h",
+    "h-f": "f-h",
+    "an-ang": "an-ang",
+    "ang-an": "an-ang",
+    "en-eng": "en-eng",
+    "eng-en": "en-eng",
+    "in-ing": "in-ing",
+    "ing-in": "in-ing",
+}
+
+
+def parse_fuzzy_spec(spec: str | list[str]) -> list[str]:
+    """Normalize a comma-separated string or list of fuzzy pinyin pair names."""
+    tokens = [t.strip().lower() for t in (spec.split(",") if isinstance(spec, str) else spec) if t and t.strip()]
+    if not tokens or tokens == ["none"] or tokens == ["clear"] or tokens == ["off"]:
+        return []
+    out: list[str] = []
+    for tok in tokens:
+        if tok in {"all", "south"}:
+            preset_pairs = list(FUZZY_PINYIN_RULES.keys()) if tok == "all" else ["zh-z", "ch-c", "sh-s", "l-n", "an-ang", "en-eng", "in-ing"]
+            for p in preset_pairs:
+                if p not in out:
+                    out.append(p)
+            continue
+        norm = _FUZZY_ALIASES.get(tok)
+        if not norm:
+            valid = ", ".join((*FUZZY_PINYIN_RULES.keys(), "south", "all", "none"))
+            raise ValueError(f"Unknown fuzzy pinyin pair '{tok}'. Valid: {valid}")
+        if norm not in out:
+            out.append(norm)
+    return out
+
+
+def patch_rime_fuzzy_custom(existing: str | None, pairs: list[str]) -> str:
+    """Idempotently add, update, or clear a managed fuzzy-pinyin speller/algebra/+ block in *.custom.yaml."""
+    start_marker = "    # >>> imedoc-fuzzy"
+    end_marker = "    # <<< imedoc-fuzzy"
+    raw_lines = existing.splitlines() if existing else []
+
+    cleaned: list[str] = []
+    in_block = False
+    for line in raw_lines:
+        if line.strip() == start_marker.strip():
+            in_block = True
+            continue
+        if line.strip() == end_marker.strip():
+            in_block = False
+            continue
+        if not in_block:
+            cleaned.append(line)
+
+    # Remove empty `speller/algebra/+:` header if we cleared all fuzzy pairs and nothing remains under it
+    if not pairs:
+        pruned: list[str] = []
+        i = 0
+        while i < len(cleaned):
+            if cleaned[i].strip() == "speller/algebra/+:":
+                nxt_is_item = (i + 1 < len(cleaned)) and cleaned[i + 1].lstrip().startswith("- ")
+                if not nxt_is_item:
+                    i += 1
+                    continue
+            pruned.append(cleaned[i])
+            i += 1
+        return ("\n".join(pruned).rstrip("\n") + "\n") if pruned else "patch:\n"
+
+    rules_block = [start_marker]
+    for pair in pairs:
+        for rule in FUZZY_PINYIN_RULES[pair]:
+            rules_block.append(f"    - {rule}")
+    rules_block.append(end_marker)
+
+    if not any(ln.strip() == "patch:" for ln in cleaned):
+        if cleaned and cleaned[-1].strip():
+            cleaned.append("")
+        cleaned.append("patch:")
+
+    for idx, ln in enumerate(cleaned):
+        if ln.strip() == "speller/algebra/+:":
+            cleaned[idx + 1 : idx + 1] = rules_block
+            return "\n".join(cleaned).rstrip("\n") + "\n"
+
+    cleaned.append("  speller/algebra/+:")
+    cleaned.extend(rules_block)
+    return "\n".join(cleaned).rstrip("\n") + "\n"
+
 IBUS_GNOME_HOTKEY_MAP: dict[str, str] = {
     "ctrl+space": "['<Control>space']",
     "super+space": "['<Super>space']",
@@ -245,7 +352,11 @@ def patch_wanxiang_custom(
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def build_rime_default_custom(schema_id: str = "rime_ice", page_size: int | None = None) -> str:
+def build_rime_default_custom(
+    schema_id: str = "rime_ice",
+    page_size: int | None = None,
+    shift_behavior: str | None = None,
+) -> str:
     lines = [
         f"# Managed by imedoc — pins `{schema_id}` as your clean default Rime schema.",
         "# Delete or edit this file and re-deploy Rime to customize schemas.",
@@ -255,6 +366,8 @@ def build_rime_default_custom(schema_id: str = "rime_ice", page_size: int | None
     ]
     if page_size is not None:
         lines.append(f"  menu/page_size: {page_size}")
+    if shift_behavior is not None:
+        lines.append(f"  ascii_composer/switch_key/Shift_L: {shift_behavior}")
     return "\n".join(lines) + "\n"
 
 
@@ -263,16 +376,24 @@ def patch_rime_default_custom(
     *,
     schema_id: str | None = None,
     page_size: int | None = None,
+    shift_behavior: str | None = None,
 ) -> str:
-    """Losslessly merge schema_list and/or menu/page_size into an existing default.custom.yaml."""
+    """Losslessly merge schema_list, menu/page_size, and Shift_L behavior into default.custom.yaml."""
+    if shift_behavior is not None and shift_behavior not in SHIFT_BEHAVIOR_CHOICES:
+        raise ValueError(f"Unknown shift_behavior '{shift_behavior}'. Valid: {', '.join(SHIFT_BEHAVIOR_CHOICES)}")
     if not existing or not existing.strip():
-        return build_rime_default_custom(schema_id=schema_id or "rime_ice", page_size=page_size)
+        return build_rime_default_custom(
+            schema_id=schema_id or "rime_ice",
+            page_size=page_size,
+            shift_behavior=shift_behavior,
+        )
 
     raw_lines = existing.splitlines()
     out: list[str] = []
     has_patch = False
     replaced_schema = False
     replaced_page_size = False
+    replaced_shift = False
     i = 0
     n = len(raw_lines)
 
@@ -312,6 +433,13 @@ def patch_rime_default_custom(
             i += 1
             continue
 
+        if shift_behavior is not None and stripped.startswith("ascii_composer/switch_key/Shift_L:"):
+            indent = len(line) - len(line.lstrip(" "))
+            out.append(f"{' ' * indent}ascii_composer/switch_key/Shift_L: {shift_behavior}")
+            replaced_shift = True
+            i += 1
+            continue
+
         out.append(line)
         i += 1
 
@@ -328,6 +456,9 @@ def patch_rime_default_custom(
 
     if page_size is not None and not replaced_page_size:
         out.append(f"  menu/page_size: {page_size}")
+
+    if shift_behavior is not None and not replaced_shift:
+        out.append(f"  ascii_composer/switch_key/Shift_L: {shift_behavior}")
 
     return "\n".join(out).rstrip("\n") + "\n"
 
@@ -600,6 +731,8 @@ def plan_tune_actions(
     page_size: int | None = None,
     schema: str | None = None,
     slim_rime_ice: bool = False,
+    fuzzy: str | list[str] | None = None,
+    shift_behavior: str | None = None,
 ) -> list[FileFixAction]:
     """Build reversible FileFixActions for `imedoc tune`."""
     home = snapshot.home_dir
@@ -665,7 +798,7 @@ def plan_tune_actions(
                     )
                 )
 
-    if page_size is not None or schema is not None:
+    if page_size is not None or schema is not None or shift_behavior is not None:
         rime_dir = (
             home / ".config/ibus/rime"
             if fw == "ibus"
@@ -673,7 +806,7 @@ def plan_tune_actions(
         )
         if rime_dir.is_dir():
             family = detect_rime_dict_family(rime_dir)
-            if family == "wanxiang":
+            if family == "wanxiang" and (schema is not None or page_size is not None):
                 wx_file = rime_dir / "wanxiang.custom.yaml"
                 orig_wx = wx_file.read_text(encoding="utf-8", errors="replace") if wx_file.is_file() else None
                 algebra = resolve_wanxiang_algebra(schema) if schema is not None else None
@@ -690,6 +823,22 @@ def plan_tune_actions(
                             new_content=desired_wx,
                         )
                     )
+                if shift_behavior is not None:
+                    dc_file = rime_dir / "default.custom.yaml"
+                    orig_dc = dc_file.read_text(encoding="utf-8", errors="replace") if dc_file.is_file() else None
+                    desired_dc = patch_rime_default_custom(orig_dc, schema_id=None, shift_behavior=shift_behavior)
+                    if orig_dc != desired_dc:
+                        actions.append(
+                            FileFixAction(
+                                action_id="tune:rime-shift-behavior",
+                                category="rime",
+                                target_path=dc_file,
+                                description_en=f"Set Rime Left Shift behavior to `{shift_behavior}` in {dc_file}",
+                                description_zh=f"设置 Rime 左 Shift 中英切换行为为 `{shift_behavior}`",
+                                original_content=orig_dc,
+                                new_content=desired_dc,
+                            )
+                        )
             else:
                 custom_file = rime_dir / "default.custom.yaml"
                 orig = custom_file.read_text(encoding="utf-8", errors="replace") if custom_file.is_file() else None
@@ -699,17 +848,52 @@ def plan_tune_actions(
                     )
                 else:
                     explicit_schema = None
-                desired = patch_rime_default_custom(orig, schema_id=explicit_schema, page_size=page_size)
+                desired = patch_rime_default_custom(
+                    orig,
+                    schema_id=explicit_schema,
+                    page_size=page_size,
+                    shift_behavior=shift_behavior,
+                )
                 if orig != desired:
                     actions.append(
                         FileFixAction(
                             action_id="tune:rime-default-custom",
                             category="rime",
                             target_path=custom_file,
-                            description_en=f"Update Rime schema (`{explicit_schema or 'keep existing'}`) / page size ({page_size or 'keep existing'}) in {custom_file}",
-                            description_zh=f"无损更新 Rime 方案（`{explicit_schema or '保留原方案'}`）与候选词数量（{page_size or '保留原设置'}）",
+                            description_en=f"Update Rime schema/page_size/Shift_L in {custom_file}",
+                            description_zh=f"无损更新 Rime 方案、候选词数量或左 Shift 切换行为（{custom_file.name}）",
                             original_content=orig,
                             new_content=desired,
+                        )
+                    )
+
+    if fuzzy is not None:
+        fuzzy_pairs = parse_fuzzy_spec(fuzzy)
+        rime_dir = home / ".config/ibus/rime" if fw == "ibus" else home / ".local/share/fcitx5/rime"
+        if rime_dir.is_dir():
+            family = detect_rime_dict_family(rime_dir)
+            base_schema = {"wanxiang": "wanxiang", "rime-frost": "rime_frost"}.get(family, "rime_ice")
+            target_schemas = [base_schema]
+            dc_path = rime_dir / "default.custom.yaml"
+            if dc_path.is_file():
+                for m in re.finditer(r"schema:\s*([A-Za-z0-9_]+)", dc_path.read_text(encoding="utf-8", errors="replace")):
+                    if m.group(1) not in target_schemas:
+                        target_schemas.append(m.group(1))
+            label = ", ".join(fuzzy_pairs) if fuzzy_pairs else "none (cleared)"
+            for sid in target_schemas:
+                sc_custom = rime_dir / f"{sid}.custom.yaml"
+                orig_sc = sc_custom.read_text(encoding="utf-8", errors="replace") if sc_custom.is_file() else None
+                desired_sc = patch_rime_fuzzy_custom(orig_sc, fuzzy_pairs)
+                if orig_sc != desired_sc:
+                    actions.append(
+                        FileFixAction(
+                            action_id=f"tune:fuzzy:{sid}",
+                            category="rime",
+                            target_path=sc_custom,
+                            description_en=f"Configure Rime fuzzy pinyin ({label}) in {sc_custom.name}",
+                            description_zh=f"在 {sc_custom.name} 中配置 Rime 模糊音：{label}",
+                            original_content=orig_sc,
+                            new_content=desired_sc,
                         )
                     )
 
@@ -746,8 +930,9 @@ def update_rime_dictionary(
     *,
     home_dir: Path | None = None,
     dry_run: bool = False,
+    mirror: str | None = None,
 ) -> list[str]:
-    """Safely update a git-managed Rime dictionary while preserving user customizations."""
+    """Safely update a git-managed Rime dictionary while preserving customizations & `--slim-rime-ice`."""
     if not (rime_dir / ".git").is_dir():
         raise FileNotFoundError(f"Not a git-managed Rime directory: {rime_dir}")
 
@@ -755,10 +940,23 @@ def update_rime_dictionary(
     protected = [
         p
         for p in rime_dir.iterdir()
-        if p.is_file() and (p.name.endswith(".custom.yaml") or p.name in {"custom_phrase.txt", "user.yaml"})
+        if p.is_file()
+        and (
+            p.name.endswith(".custom.yaml")
+            or p.name.startswith("imedoc_")
+            or p.name in {"custom_phrase.txt", "user.yaml"}
+        )
     ]
+    slim_dict_path = rime_dir / "rime_ice.dict.yaml"
+    was_slimmed = (
+        slim_dict_path.is_file()
+        and "# [imedoc slim]" in slim_dict_path.read_text(encoding="utf-8", errors="replace")
+    )
+
     if dry_run:
         log.append(f"[DRY RUN] Would snapshot {len(protected)} user file(s) in {rime_dir}")
+        if was_slimmed:
+            log.append("[DRY RUN] Detected --slim-rime-ice patch; would cleanly restore before pull and re-apply after pull")
         log.append(f"[DRY RUN] Would run: git -C {rime_dir} pull --ff-only")
         log.append(f"[DRY RUN] Would run: rime_deployer --build {rime_dir} /usr/share/rime-data {rime_dir / 'build'}")
         return log
@@ -767,15 +965,63 @@ def update_rime_dictionary(
         bid, _ = create_backup(protected, tag="update-rime", home_dir=home_dir)
         log.append(f"Protected {len(protected)} user file(s) in backup snapshot {bid}")
 
+    if was_slimmed:
+        subprocess.run(["git", "-C", str(rime_dir), "checkout", "--", "rime_ice.dict.yaml"], capture_output=True, check=False)
+        log.append("Temporarily restored rime_ice.dict.yaml before upstream git pull.")
+
     pull = subprocess.run(
         ["git", "-C", str(rime_dir), "pull", "--ff-only"],
         capture_output=True,
         text=True,
         check=False,
     )
+    if pull.returncode != 0 and mirror:
+        from .setup_flow import probe_best_mirror, resolve_git_url
+
+        orig_url = subprocess.run(
+            ["git", "-C", str(rime_dir), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
+        if orig_url.startswith("https://github.com/"):
+            chosen_mirror = mirror
+            if mirror.strip().lower() == "auto":
+                best, _ = probe_best_mirror()
+                chosen_mirror = best or ""
+            if chosen_mirror:
+                mirror_url = resolve_git_url(orig_url, mirror=chosen_mirror)
+                fetch = subprocess.run(
+                    ["git", "-C", str(rime_dir), "fetch", mirror_url, "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if fetch.returncode == 0:
+                    pull = subprocess.run(
+                        ["git", "-C", str(rime_dir), "merge", "--ff-only", "FETCH_HEAD"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    if pull.returncode == 0:
+                        log.append(f"Fetched update via mirror: {mirror_url}")
+
     if pull.returncode != 0:
+        if was_slimmed and slim_dict_path.is_file():
+            slim_dict_path.write_text(
+                slim_rime_ice_dict_yaml(slim_dict_path.read_text(encoding="utf-8", errors="replace")),
+                encoding="utf-8",
+            )
         raise RuntimeError(f"git pull failed: {pull.stderr.strip() or pull.stdout.strip()}")
     log.append(pull.stdout.strip() or "Already up to date.")
+
+    if was_slimmed and slim_dict_path.is_file():
+        slim_dict_path.write_text(
+            slim_rime_ice_dict_yaml(slim_dict_path.read_text(encoding="utf-8", errors="replace")),
+            encoding="utf-8",
+        )
+        log.append("Re-applied lossless --slim-rime-ice patch cleanly.")
 
     if shutil.which("rime_deployer"):
         build_dir = rime_dir / "build"

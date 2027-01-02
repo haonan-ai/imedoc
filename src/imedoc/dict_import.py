@@ -453,3 +453,81 @@ def plan_dict_import(
             )
 
     return slug, actions
+
+
+def list_imported_dicts(
+    snapshot: SystemSnapshot,
+    *,
+    framework: str | None = None,
+) -> list[dict[str, object]]:
+    """List all imedoc-imported Rime dictionary tables in the active Rime directory."""
+    fw = framework or (snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5")
+    rdir = rime_user_dir(fw, snapshot.home_dir)
+    if not rdir.is_dir():
+        return []
+    out: list[dict[str, object]] = []
+    for p in sorted(rdir.glob("imedoc_*.dict.yaml")):
+        if p.name == "imedoc_merged.dict.yaml":
+            continue
+        slug = p.name[: -len(".dict.yaml")]
+        text = p.read_text(encoding="utf-8", errors="replace")
+        source_line = ""
+        in_body = False
+        entries = 0
+        for ln in text.splitlines():
+            s = ln.strip()
+            if s.startswith("# Source:"):
+                source_line = s[len("# Source:") :].strip()
+            if s == "...":
+                in_body = True
+                continue
+            if in_body and s and not s.startswith("#"):
+                entries += 1
+        out.append(
+            {
+                "slug": slug,
+                "path": str(p),
+                "entries": entries,
+                "size_bytes": p.stat().st_size,
+                "source": source_line,
+            }
+        )
+    return out
+
+
+def remove_imported_dict(
+    snapshot: SystemSnapshot,
+    slug: str,
+    *,
+    framework: str | None = None,
+) -> tuple[str, Path]:
+    """Safely remove an imported imedoc_*.dict.yaml table, rebuild imedoc_merged.dict.yaml, and snapshot rollback."""
+    from .backup import create_backup
+
+    fw = framework or (snapshot.active_framework if snapshot.active_framework in {"fcitx5", "ibus"} else "fcitx5")
+    rdir = rime_user_dir(fw, snapshot.home_dir)
+    clean_slug = sanitize_dict_slug(slug)
+    if clean_slug == "imedoc_merged":
+        raise ValueError("Cannot remove internal wrapper table 'imedoc_merged'.")
+    target = rdir / f"{clean_slug}.dict.yaml"
+    if not target.is_file():
+        raise FileNotFoundError(f"Imported dictionary not found: {target}")
+
+    merged_path = rdir / "imedoc_merged.dict.yaml"
+    backup_targets = [target]
+    if merged_path.is_file():
+        backup_targets.append(merged_path)
+    bid, _ = create_backup(backup_targets, tag="remove-dict", home_dir=snapshot.home_dir)
+
+    target.unlink()
+    remaining = [
+        p.name[: -len(".dict.yaml")]
+        for p in sorted(rdir.glob("imedoc_*.dict.yaml"))
+        if p.name != "imedoc_merged.dict.yaml"
+    ]
+    if merged_path.is_file():
+        family = detect_rime_dict_family(rdir)
+        base_dict = {"wanxiang": "wanxiang", "rime-frost": "rime_frost"}.get(family, "rime_ice")
+        merged_path.write_text(_render_merged_dict_yaml(base_dict, remaining), encoding="utf-8")
+
+    return bid, target

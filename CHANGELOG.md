@@ -2,6 +2,20 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.25.0] - 2027-01-02
+
+### Added
+- **Fast Live Runtime Dashboard (`imedoc status [--json]`)**: One-screen non-blocking (`<1.5s`) overview of active desktop/session, live engine (`fcitx5-remote -n` / `ibus engine`), Rime family/schema/compiled freshness, active theme, trigger hotkeys, imported dictionaries, custom phrase count, patched apps, desktop icon state, and backup snapshots.
+- **Lossless Rime Custom Phrase Shortcut Manager (`imedoc phrase list|add|remove` + `imedoc ui`)**: Manage quick typing expansions (`yx` → email, `dz` → address, etc.) in `custom_phrase.txt` with TAB-safe formatting, SHA-256 rollback, and preservation of `# >>> imedoc-import:` dictionary blocks, available in both CLI and `imedoc ui`.
+- **Rime Fuzzy Pinyin & Left-Shift Switch Tuning (`imedoc tune --fuzzy / --shift-behavior` + `imedoc ui`)**: Supports all 8 standard Chinese fuzzy pairs (`zh-z`, `ch-c`, `sh-s`, `l-n`, `f-h`, `an-ang`, `en-eng`, `in-ing`, plus `south`/`all`/`none` presets) via an idempotent `# >>> imedoc-fuzzy` `speller/algebra/+` patch, and Left Shift English-switch behavior (`commit_code` / `inline_ascii` / `clear` / `noop`) in both CLI and `imedoc ui`.
+- **Imported Dictionary Manager (`imedoc dict list|remove` + `imedoc ui`)**: Lists all `imedoc_*.dict.yaml` user tables with entry counts/sizes and removes any table cleanly (rebuilding `imedoc_merged.dict.yaml` with SHA-256 rollback snapshot and Rime redeployment).
+- **6 Built-in Minimal Fcitx5 Themes**: Added `catppuccin-mocha` (dark pastel) and `solarized-light` (warm eye-care) alongside `wechat-light`, `wechat-dark`, `macos-light`, and `nord-dark` in a balanced 3×2 gallery.
+- **Expanded App Compatibility Registry (34 → 40 Tracked Apps)**: Added SiYuan Note (思源笔记), Apifox, Postman, Bilibili Desktop, YesPlayMusic / NetEase Cloud Music, and Steam.
+
+### Fixed
+- **Slim-Safe & Mirror-Aware `imedoc update`**: `update_rime_dictionary()` now protects `imedoc_*.dict.yaml` in its SHA-256 backup, automatically detects `--slim-rime-ice` edits on `rime_ice.dict.yaml` before `git pull --ff-only` (preventing merge conflicts) and re-applies slimming afterward, and supports `--mirror auto` fallback when GitHub direct pull fails.
+- **Clean Rime Redeploy & Web UI Socket Hygiene**: Unified `redeploy_rime_if_available()` with quiet output capture, timeouts, and real-`$HOME` guard (so `--home` dry sandboxes never reload host Fcitx5), and wrapped Web UI socket writes to ignore benign `BrokenPipeError` / `ConnectionResetError` on tab close.
+
 ## [0.24.0] - 2027-01-02
 
 ### Added

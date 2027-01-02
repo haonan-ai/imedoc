@@ -74,14 +74,19 @@ imedoc ui
 # 可选：小鹤/微软/自然码双拼 + 万象开源长句语法模型（CC-BY-4.0）
 imedoc setup --schema flypy --with-grammar
 
-# 可选：调优 HiDPI 字体、横/竖排候选框、每页候选词数、切换快捷键（避开 VS Code Ctrl+Space 冲突）
-imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space
+# 可选：调优 HiDPI 字体、横/竖排候选框、南方模糊音、左 Shift 中英切换、每页候选词数与防 IDE 冲突快捷键
+imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code
 
-# 一键换上极简高颜值 Fcitx5 皮肤（内置 wechat-light / wechat-dark / macos-light / nord-dark）
+# 一键换上 6 款内置极简高颜值 Fcitx5 皮肤（wechat-light/dark、macos-light、nord-dark、catppuccin-mocha、solarized-light）
 imedoc theme wechat-light --layout horizontal
 
-# 一键无损迁移搜狗 .scel 细胞词库或搜狗/百度/QQ/微信文本词库至 Rime（不破坏上游词库 Git 更新）
+# 一键无损迁移并管理搜狗 .scel 细胞词库或搜狗/百度/QQ/微信文本词库至 Rime（不破坏上游词库 Git 更新）
 imedoc import-dict ./sogou_terms.scel
+imedoc dict list
+
+# 配置高频快捷短语（如输入 yx 秒出邮箱）并随时查看实时输入法状态看板
+imedoc phrase add yx me@example.com
+imedoc status
 
 # 换电脑/重装系统一键打包与恢复个人输入法配置、词库、皮肤与应用修复（含 SHA-256 校验与回滚）
 imedoc bundle export my-ime-backup.tar.gz
@@ -127,12 +132,12 @@ imedoc restore latest
 
 ## 核心特性
 
-- **27 项结构化体检规则（`imedoc doctor [--json] [--markdown] [--html report.html]`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议与 Kimpanel 扩展/插件禁用检测（`IME025`）、`*-flags.conf` Wayland Ozone 冲突（`IME026`）、高分屏 `PerScreenDPI=False` 候选框漂移（`IME027`）、KDE Plasma 6 `kwinrc` 虚拟键盘与旧全局 IM 变量弹窗（`IME020`/`IME022`）、无效 `fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` 变量（`IME021`/`IME024`）、Rime `*.custom.yaml` 静默语法坑（`IME023`）、Flatpak/Bottles 透传（`IME019`）、`librime-plugin-lua`/`octagram` 漏装与桌面应用兼容缺口。
+- **34 项结构化体检规则（`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`）与实时状态看板（`imedoc status`）**：覆盖旧版 `fcitx4`/`sogoupinyin` 残留、IBus/Fcitx5 双框架冲突、`im-config` 不一致、GNOME Wayland 协议与 Kimpanel 扩展/插件禁用检测（`IME025`）、`*-flags.conf` Wayland Ozone 冲突（`IME026`）、高分屏 `PerScreenDPI=False` 候选框漂移（`IME027`）、KDE Plasma 6 `kwinrc` 虚拟键盘与旧全局 IM 变量弹窗（`IME020`/`IME022`）、无效 `fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` 变量（`IME021`/`IME024`）、Rime `*.custom.yaml` 静默语法坑（`IME023`）、Flatpak/Bottles 透传（`IME019`）、`librime-plugin-lua`/`octagram` 漏装与桌面应用兼容缺口。
 - **自由组合装机、交互式向导与本地可视化 Web UI（`imedoc setup` / `imedoc ui`）**：
   - 支持通过 `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou` 自由搭配，也可启动终端交互向导（`imedoc setup -i`）或纯本地零外网请求 Web UI（`imedoc ui`，仅监听 `127.0.0.1`）。
   - 同时保留开箱预设：`gnome-ibus-rime`（Ubuntu GNOME Wayland 零坑稳妥版）、`fcitx5-rime`、`fcitx5-wanxiang`、`fcitx5-frost`、`ibus-frost`、`fcitx5-pinyin`、`ja-mozc`、`ko-hangul`，支持 `apt`/`pacman`/`dnf`/`rpm-ostree`/`zypper` 与 `--mirror` 国内镜像加速。
-- **安全的用户态应用兼容修复（`imedoc fix`，覆盖 34 款应用）**：
-  自动扫描并修复 **34 款中文敏感桌面应用**（VS Code deb/Snap/Flathub、Google Antigravity、Cursor、Windsurf、Kiro、Trae、Ghostty、Chrome、Chromium、Edge、Brave、Obsidian、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE 等，原生兼容 Flatpak `--env=` 与 Bottles 容器穿透）。
+- **安全的用户态应用兼容修复（`imedoc fix`，覆盖 40 款应用）**：
+  自动扫描并修复 **40 款中文敏感桌面应用**（VS Code deb/Snap/Flathub、Google Antigravity、Cursor、Windsurf、Kiro、Trae、Ghostty、Chrome、Chromium、Edge、Brave、Obsidian、思源笔记 SiYuan、Apifox、Postman、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、哔哩哔哩、YesPlayMusic、Steam、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE 等，原生兼容 Flatpak `--env=` 与 Bottles 容器穿透）。
   - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；
   - 精准区分 **GNOME Wayland + Fcitx5**（通过 XWayland + 环境变量绕开 Mutter 缺陷）与 **KDE/Sway Wayland 或 IBus**（启用原生 `--enable-wayland-ime --wayland-text-input-version=3`）；
   - 严格幂等：重复执行 `imedoc fix` 零重复参数。

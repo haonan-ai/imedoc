@@ -539,3 +539,34 @@ def execute_setup_plan(
                 proc = subprocess.run(list(retry_cmd), check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"Setup step failed (exit {proc.returncode}): {' '.join(st.command)}")
+
+
+def redeploy_rime_if_available(framework: str, home_dir: Path, *, timeout: float = 45.0) -> bool:
+    """Safely re-compile Rime build/ when rime_deployer is installed, and reload live Fcitx5 only for real $HOME."""
+    fw = framework if framework in {"fcitx5", "ibus"} else "fcitx5"
+    rdir = rime_user_dir(fw, home_dir)
+    deployed = False
+    if rdir.is_dir() and shutil.which("rime_deployer"):
+        bdir = rdir / "build"
+        bdir.mkdir(parents=True, exist_ok=True)
+        try:
+            proc = subprocess.run(
+                ["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            deployed = proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            deployed = False
+    try:
+        is_real_home = home_dir.resolve() == Path.home().resolve()
+    except OSError:
+        is_real_home = False
+    if is_real_home and fw == "fcitx5" and shutil.which("fcitx5-remote"):
+        try:
+            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return deployed

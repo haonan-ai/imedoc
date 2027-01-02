@@ -74,14 +74,19 @@ imedoc ui
 # Optional: Double Pinyin + Wanxiang open grammar model (CC-BY-4.0) for stronger long-sentence accuracy
 imedoc setup --schema flypy --with-grammar
 
-# Optional: Tune HiDPI font, horizontal/vertical layout, candidates per page, or Super+Space hotkey
-imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space
+# Optional: Tune HiDPI font, horizontal/vertical layout, fuzzy pinyin, Left Shift behavior, or Super+Space hotkey
+imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code
 
-# Apply a clean minimal Fcitx5 theme (wechat-light / wechat-dark / macos-light / nord-dark)
+# Apply one of 6 built-in minimal Fcitx5 themes (wechat-light/dark, macos-light, nord-dark, catppuccin-mocha, solarized-light)
 imedoc theme wechat-light --layout horizontal
 
-# Import Sogou (.scel) or Baidu/QQ/WeChat text dictionaries losslessly into Rime
+# Import & manage Sogou (.scel) or Baidu/QQ/WeChat text dictionaries losslessly in Rime
 imedoc import-dict ./sogou_terms.scel
+imedoc dict list
+
+# Add quick custom phrase shortcuts (e.g. type `yx` -> your email) & inspect live status
+imedoc phrase add yx me@example.com
+imedoc status
 
 # Export & restore your personal IME setup across machines (SHA-256 verified)
 imedoc bundle export my-ime-backup.tar.gz
@@ -127,13 +132,13 @@ imedoc restore latest
 
 ## Core Features
 
-- **27 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html]`)**:
+- **34 Structured Diagnostic Rules (`imedoc doctor [--json] [--markdown] [--html report.html] [--format sarif]`) & Live Status (`imedoc status`)**:
   Detects residual `fcitx4`/`sogoupinyin`, dual IBus/Fcitx5 conflicts, `im-config` mismatches, GNOME Wayland `input-method-v2` trade-offs, Kimpanel status & disabled `kimpanel` addon (`IME025`), conflicting `*-flags.conf` Wayland Ozone overrides (`IME026`), `classicui` `PerScreenDPI=False` HiDPI candidate-box drift (`IME027`), KDE Plasma 6 `kwinrc` Virtual Keyboard (`IME020`) & legacy global IM banner (`IME022`), invalid `=fcitx5` / `GLFW_IM_MODULE` / `SDL_IM_MODULE` tokens (`IME021`, `IME024`), broken Rime `*.custom.yaml` syntax (`IME023`), missing Fcitx5 toolkit frontends, missing `librime-plugin-lua` / `librime-plugin-octagram`, Flatpak/Bottles passthrough (`IME019`), missing `fonts-noto-cjk`, and broken app launchers.
 - **Composable Setup, Interactive Wizard & Local Web UI (`imedoc setup`, `imedoc ui`)**:
   - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
   - Built-in presets also remain available: `gnome-ibus-rime` (native GNOME Wayland stability), `fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-frost`, `ibus-frost`, `fcitx5-pinyin`, `ja-mozc`, and `ko-hangul` across `apt`, `pacman`, `dnf`/`rpm-ostree`, and `zypper`.
-- **Safe User-Local App Compatibility Fixer (`imedoc fix`, 34 tracked apps)**:
-  Automatically scans and patches **34 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
+- **Safe User-Local App Compatibility Fixer (`imedoc fix`, 40 tracked apps)**:
+  Automatically scans and patches **40 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, SiYuan Note, Apifox, Postman, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Bilibili, YesPlayMusic, Steam, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
   - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).
   - Strictly idempotent: running `imedoc fix` twice produces zero duplicate flags.
 - **HiDPI / Layout / Hotkey Tuner & Dictionary Updater (`imedoc tune`, `imedoc update`)**:
@@ -148,7 +153,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (31 rules + JSON/MD/HTML)** | **Yes** | **Yes (34 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (34 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (40 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |

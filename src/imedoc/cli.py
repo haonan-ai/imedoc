@@ -13,7 +13,7 @@ from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
 from .bundle import export_bundle, import_bundle, inspect_bundle
 from .desktop_entry import install_user_desktop_entry, remove_user_desktop_entry
-from .dict_import import load_dictionary_file, plan_dict_import
+from .dict_import import list_imported_dicts, load_dictionary_file, plan_dict_import, remove_imported_dict
 from .doctor import (
     render_doctor_html,
     render_doctor_markdown,
@@ -23,13 +23,22 @@ from .doctor import (
 )
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
+from .phrases import add_custom_phrase, list_custom_phrases, remove_custom_phrase
 from .presets import ENGINES, FRAMEWORKS, PRESETS, RIME_DICT_ALIASES, recommend_preset
 from .probe import SystemProbe
-from .setup_flow import build_setup_plan, execute_setup_plan, render_setup_plan, rime_user_dir
+from .setup_flow import (
+    build_setup_plan,
+    execute_setup_plan,
+    redeploy_rime_if_available,
+    render_setup_plan,
+    rime_user_dir,
+)
+from .status import collect_status, render_status
 from .themes import THEMES, plan_theme_actions
 from .tuner import (
     ALL_SCHEMA_CHOICES,
     HOTKEY_MAP,
+    SHIFT_BEHAVIOR_CHOICES,
     apply_gnome_input_sources,
     plan_ibus_gsettings_tune,
     plan_tune_actions,
@@ -86,6 +95,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default="",
         help="Output format (sarif).",
     )
+
+    # status
+    p_st = sub.add_parser("status", help="Show a fast one-screen live IME, Rime, theme, phrase, and app status card.")
+    _add_lang(p_st)
+    p_st.add_argument("--json", action="store_true", help="Output structured status JSON.")
     # fix
     p_fix = sub.add_parser("fix", help="Preview or apply safe user-local IME compatibility fixes.")
     _add_lang(p_fix)
@@ -182,6 +196,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tune.add_argument("--page-size", type=int, choices=range(3, 11), metavar="3..10", default=None, help="Rime candidates per page (e.g. 6, 7, or 9).")
     p_tune.add_argument("--schema", choices=ALL_SCHEMA_CHOICES, default=None, help="Switch Rime/Wanxiang layout (full/flypy/zrm/mspy/sogou/abc/jiajia/ziguang/gbpy/wxsp).")
     p_tune.add_argument("--slim-rime-ice", action="store_true", help="Comment out heavy cn_dicts/tencent & cn_dicts/others in rime_ice.dict.yaml (reversible).")
+    p_tune.add_argument(
+        "--fuzzy",
+        default=None,
+        help="Configure Rime fuzzy pinyin pairs (e.g. 'south', 'all', 'zh-z,ch-c,sh-s,l-n,an-ang,en-eng,in-ing', or 'none' to clear).",
+    )
+    p_tune.add_argument(
+        "--shift-behavior",
+        choices=SHIFT_BEHAVIOR_CHOICES,
+        default=None,
+        help="Set Rime Left Shift English-switch behavior (commit_code | inline_ascii | clear | noop).",
+    )
     p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
 
     # ui
@@ -231,8 +256,42 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bimp.add_argument("archive", type=Path, help="Bundle .tar.gz archive path.")
     p_bimp.add_argument("--dry-run", action="store_true", help="Verify archive and list target paths without writing files.")
 
+    # dict (manage imported Rime dictionaries)
+    p_dict = sub.add_parser("dict", help="List or remove imedoc-imported Rime custom dictionaries.")
+    _add_lang(p_dict)
+    dict_sub = p_dict.add_subparsers(dest="dict_action", required=True)
+    p_dl = dict_sub.add_parser("list", help="List all imported imedoc_*.dict.yaml tables.")
+    _add_lang(p_dl)
+    p_dl.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+    p_dl.add_argument("--json", action="store_true")
+    p_dr = dict_sub.add_parser("remove", help="Remove an imported dictionary table and rebuild imedoc_merged.dict.yaml (with rollback snapshot).")
+    _add_lang(p_dr)
+    p_dr.add_argument("slug", help="Dictionary slug (e.g. imedoc_sogou_terms or sogou_terms).")
+    p_dr.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+
+    # phrase (manage Rime custom_phrase.txt shortcuts)
+    p_ph = sub.add_parser("phrase", help="Manage quick text-expansion shortcuts in Rime custom_phrase.txt.")
+    _add_lang(p_ph)
+    ph_sub = p_ph.add_subparsers(dest="phrase_action", required=True)
+    p_phl = ph_sub.add_parser("list", help="List personal custom phrases/shortcuts.")
+    _add_lang(p_phl)
+    p_phl.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+    p_phl.add_argument("--json", action="store_true")
+    p_pha = ph_sub.add_parser("add", help="Add or update a quick shortcut (e.g. `imedoc phrase add yx name@example.com`).")
+    _add_lang(p_pha)
+    p_pha.add_argument("code", help="ASCII trigger code (e.g. yx, gh, dz).")
+    p_pha.add_argument("text", help="Expanded text/phrase.")
+    p_pha.add_argument("--weight", type=int, default=100, help="Candidate priority weight (default: 100).")
+    p_pha.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+    p_phr = ph_sub.add_parser("remove", help="Remove a shortcut by code (optionally narrowed by --text).")
+    _add_lang(p_phr)
+    p_phr.add_argument("code", help="ASCII trigger code to remove.")
+    p_phr.add_argument("--text", default=None, help="Optional exact text to remove when a code has multiple entries.")
+    p_phr.add_argument("--framework", choices=("fcitx5", "ibus"), default=None)
+
     # update
-    p_upd = sub.add_parser("update", help="Safely update upstream Rime dictionary while preserving user customizations.")
+    p_upd = sub.add_parser("update", help="Safely update upstream Rime dictionary while preserving user customizations & --slim-rime-ice.")
+    p_upd.add_argument("--mirror", default="auto", help="Fallback GitHub mirror when git pull fails ('auto' or mirror URL).")
     p_upd.add_argument("--dry-run", action="store_true", help="Preview update steps without modifying files.")
 
     # self-update
@@ -638,13 +697,7 @@ def cmd_import_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> 
     print(t("restore_hint", lang, backup_id=backup_id))
 
     fw = args.framework or (snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5")
-    if shutil.which("rime_deployer"):
-        rdir = rime_user_dir(fw, snap.home_dir)
-        bdir = rdir / "build"
-        bdir.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)], check=False)
-    if shutil.which("fcitx5-remote"):
-        subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+    redeploy_rime_if_available(fw, snap.home_dir)
     return 0
 
 
@@ -657,7 +710,7 @@ def cmd_theme(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         for p in THEMES.values():
             title = p.name_zh if lang == "zh" else p.name_en
             desc = p.description_zh if lang == "zh" else p.description_en
-            print(f"  {p.theme_id:<14} | {title} — {desc}")
+            print(f"  {p.theme_id:<17} | {title} — {desc}")
         print(
             "\n使用示例：imedoc theme wechat-light --layout horizontal"
             if lang == "zh"
@@ -806,12 +859,22 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     if all(
         v is None
-        for v in (args.layout, args.font, args.hidpi, args.theme, args.hotkey, args.page_size, args.schema)
+        for v in (
+            args.layout,
+            args.font,
+            args.hidpi,
+            args.theme,
+            args.hotkey,
+            args.page_size,
+            args.schema,
+            args.fuzzy,
+            args.shift_behavior,
+        )
     ) and not getattr(args, "slim_rime_ice", False):
         hint = (
-            "未指定调优参数。示例：imedoc tune --layout horizontal --hidpi --font \"Noto Sans CJK SC 13\" --page-size 7 --hotkey super+space"
+            '未指定调优参数。示例：imedoc tune --layout horizontal --hidpi --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code'
             if lang == "zh"
-            else 'No tune flags specified. Example: imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space'
+            else 'No tune flags specified. Example: imedoc tune --layout horizontal --hidpi --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code'
         )
         print(hint)
         return 0
@@ -827,6 +890,8 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             page_size=args.page_size,
             schema=args.schema,
             slim_rime_ice=getattr(args, "slim_rime_ice", False),
+            fuzzy=args.fuzzy,
+            shift_behavior=args.shift_behavior,
         )
         ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
     except ValueError as exc:
@@ -871,16 +936,8 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print(t("fixes_applied", lang, count=len(written)))
     print(t("restore_hint", lang, backup_id=backup_id))
 
-    if any(a.category == "rime" for a in actions) and shutil.which("rime_deployer"):
-        rdir = rime_user_dir(snap.active_framework, snap.home_dir)
-        build_dir = rdir / "build"
-        build_dir.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(build_dir)],
-            check=False,
-        )
-        if shutil.which("fcitx5-remote"):
-            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+    if any(a.category == "rime" for a in actions):
+        redeploy_rime_if_available(snap.active_framework, snap.home_dir)
     return 0
 
 
@@ -897,12 +954,101 @@ def cmd_update(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print(msg, file=sys.stderr)
         return 1
     try:
-        logs = update_rime_dictionary(rdir, home_dir=snap.home_dir, dry_run=args.dry_run)
+        logs = update_rime_dictionary(
+            rdir,
+            home_dir=snap.home_dir,
+            dry_run=args.dry_run,
+            mirror=getattr(args, "mirror", None),
+        )
     except (FileNotFoundError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     for line in logs:
         print(line)
+    return 0
+
+
+def cmd_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    if args.dict_action == "list":
+        items = list_imported_dicts(snap, framework=args.framework)
+        if args.json:
+            print(json.dumps(items, indent=2, ensure_ascii=False))
+            return 0
+        if not items:
+            print("尚未导入自定义 Rime 词库。" if lang == "zh" else "No imedoc-imported Rime dictionaries found.")
+            return 0
+        print("已导入自定义 Rime 词库：" if lang == "zh" else "Imported Rime dictionaries:")
+        for it in items:
+            print(f"  - {it['slug']} ({it['entries']} entries) {it['source']}")
+        return 0
+
+    if args.dict_action == "remove":
+        try:
+            bid, removed_path = remove_imported_dict(snap, args.slug, framework=args.framework)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        fw = args.framework or (snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5")
+        redeploy_rime_if_available(fw, snap.home_dir)
+        print(
+            f"已移除词库 {removed_path.name}（回滚快照：{bid}，可随时 `imedoc restore {bid}` 恢复）"
+            if lang == "zh"
+            else f"Removed {removed_path.name} (backup snapshot: {bid})"
+        )
+        return 0
+    return 0
+
+
+def cmd_status(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    data = collect_status(snap)
+    if args.json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+        return 0
+    print(render_status(data, lang=lang))
+    return 0
+
+
+def cmd_phrase(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
+    snap = probe.collect()
+    fw = getattr(args, "framework", None) or (
+        snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5"
+    )
+    if args.phrase_action == "list":
+        items = list_custom_phrases(snap, framework=fw)
+        if args.json:
+            print(json.dumps([p.to_dict() for p in items], indent=2, ensure_ascii=False))
+            return 0
+        if not items:
+            print("尚未添加快捷短语。示例：imedoc phrase add yx name@example.com" if lang == "zh" else "No custom phrases yet. Example: imedoc phrase add yx name@example.com")
+            return 0
+        print("已配置的 Rime 快捷短语：" if lang == "zh" else "Configured Rime custom phrases:")
+        for it in items:
+            print(f"  {it.code:<14} -> {it.text}  (weight={it.weight})")
+        return 0
+
+    try:
+        if args.phrase_action == "add":
+            bid, path, entry = add_custom_phrase(snap, args.code, args.text, weight=args.weight, framework=fw)
+            msg = (
+                f"已添加快捷短语：{entry.code} -> {entry.text}（权重 {entry.weight}，文件 {path}，快照：{bid}）"
+                if lang == "zh"
+                else f"Added shortcut {entry.code} -> {entry.text} (weight={entry.weight}, backup={bid})"
+            )
+        else:
+            bid, path, cnt = remove_custom_phrase(snap, args.code, text=args.text, framework=fw)
+            msg = (
+                f"已从 {path.name} 移除 {cnt} 条编码为 `{args.code}` 的短语（快照：{bid}）"
+                if lang == "zh"
+                else f"Removed {cnt} phrase(s) for code '{args.code}' from {path.name} (backup={bid})"
+            )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    redeploy_rime_if_available(fw, snap.home_dir)
+    print(msg)
     return 0
 
 
@@ -962,6 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
 
     handlers = {
         "doctor": cmd_doctor,
+        "status": cmd_status,
         "fix": cmd_fix,
         "restore": cmd_restore,
         "setup": cmd_setup,
@@ -969,6 +1116,8 @@ def main(argv: list[str] | None = None) -> int:
         "ui": cmd_ui,
         "desktop-entry": cmd_desktop_entry,
         "import-dict": cmd_import_dict,
+        "dict": cmd_dict,
+        "phrase": cmd_phrase,
         "theme": cmd_theme,
         "bundle": cmd_bundle,
         "update": cmd_update,

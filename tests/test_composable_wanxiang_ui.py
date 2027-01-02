@@ -250,6 +250,7 @@ class TestLocalWebUI(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(req_no_tok, timeout=5)
                 self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
 
                 # 4. POST with valid CSRF token generates exact composable Wanxiang + Xiaohe plan
                 req_ok = urllib.request.Request(

@@ -307,7 +307,7 @@ class TestWebUIThemeAndDictEndpoints(unittest.TestCase):
                 base = f"http://127.0.0.1:{port}"
                 with urllib.request.urlopen(f"{base}/api/themes", timeout=5) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
-                    self.assertEqual(len(data["themes"]), 4)
+                    self.assertEqual(len(data["themes"]), 6)
 
                 # Apply theme via API
                 req_th = urllib.request.Request(
@@ -358,6 +358,7 @@ class TestWebUIThemeAndDictEndpoints(unittest.TestCase):
                     self.assertEqual(proc.returncode, 0, msg=f"Inline JS syntax error: {proc.stderr}")
             finally:
                 server.shutdown()
+                server.server_close()
                 server.server_close()
 
 

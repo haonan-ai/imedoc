@@ -26,13 +26,25 @@ from .desktop_entry import (
     is_desktop_entry_installed,
     remove_user_desktop_entry,
 )
-from .dict_import import parse_scel_bytes, parse_text_dict, plan_dict_import
+from .dict_import import (
+    list_imported_dicts,
+    parse_scel_bytes,
+    parse_text_dict,
+    plan_dict_import,
+    remove_imported_dict,
+)
 from .doctor import render_doctor_html, run_diagnostics
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .job_runner import SetupJobManager, has_gui_pkexec
+from .phrases import add_custom_phrase, list_custom_phrases, remove_custom_phrase
 from .presets import recommend_preset
 from .probe import SystemProbe
-from .setup_flow import build_setup_plan, probe_best_mirror, render_setup_plan, rime_user_dir
+from .setup_flow import (
+    build_setup_plan,
+    probe_best_mirror,
+    redeploy_rime_if_available,
+    render_setup_plan,
+)
 from .themes import THEMES, plan_theme_actions
 from .tuner import (
     apply_gnome_input_sources,
@@ -151,7 +163,7 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
 .pill {{ display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--card2); border:1px solid var(--border); }}
 .pill.ok {{ border-color:var(--ok); color:var(--ok); }}
 .pill.warn {{ border-color:var(--warn); color:var(--warn); }}
-.theme-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-top:10px; }}
+.theme-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-top:10px; }}
 .theme-card {{ background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:8px; }}
 .theme-card .ime-preview {{ margin-top:auto; }}
 .ime-preview {{ border-radius:8px; padding:8px 10px; font-size:13px; border:1px solid transparent; }}
@@ -334,6 +346,27 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
           </select>
         </label>
         <label class="chk"><input id="tune-hidpi" type="checkbox"> <span>开启 HiDPI (PerScreenDPI)</span></label>
+        <label><span>左 Shift 切中英行为（Rime）</span>
+          <select id="tune-shift">
+            <option value="">保持不变</option>
+            <option value="commit_code">字母上屏并切英文 (commit_code · 搜狗习惯)</option>
+            <option value="inline_ascii">临时英文行内输入 (inline_ascii)</option>
+            <option value="clear">清空拼音并切英文 (clear)</option>
+            <option value="noop">禁用左 Shift 防误触 (noop)</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" style="align-items:center;">
+        <span class="sub" style="margin-right:4px;">模糊音（勾选后应用）：</span>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="zh-z"> <span>zh↔z</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="ch-c"> <span>ch↔c</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="sh-s"> <span>sh↔s</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="l-n"> <span>l↔n</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="f-h"> <span>f↔h</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="an-ang"> <span>an↔ang</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="en-eng"> <span>en↔eng</span></label>
+        <label class="chk"><input type="checkbox" class="fuzzy-chk" value="in-ing"> <span>in↔ing</span></label>
+        <label class="chk"><input id="tune-fuzzy-apply" type="checkbox"> <span>同步更新模糊音</span></label>
       </div>
       <div class="row">
         <button class="btn sec" id="btn-tune-preview" type="button">预览调优 Diff</button>
@@ -377,6 +410,31 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
       </div>
       <div class="status" id="dict-status"></div>
       <pre id="dict-preview"></pre>
+      <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong>已导入自定义 Rime 词库</strong>
+          <button class="btn sec" id="btn-dict-refresh" type="button">刷新列表</button>
+        </div>
+        <div id="imported-dicts-list"></div>
+      </div>
+    </div>
+    <div class="card">
+      <strong>常用快捷短语 / 固顶词（Rime `custom_phrase.txt` 可视化管理）</strong>
+      <p class="sub">输入简码直接上屏邮箱、地址、常用语（如 `yx` → `name@example.com`），自动按 TAB 格式写入并触发 Rime 重部署。</p>
+      <div class="row" style="margin-top:10px;">
+        <label><span>触发简码（字母/数字）</span>
+          <input id="ph-code" type="text" placeholder="如 yx 或 gh">
+        </label>
+        <label style="flex:1;min-width:220px;"><span>展开短语内容</span>
+          <input id="ph-text" type="text" placeholder="如 name@example.com">
+        </label>
+        <label style="min-width:96px;max-width:110px;"><span>权重</span>
+          <input id="ph-weight" type="number" min="1" max="100000" value="100">
+        </label>
+        <button class="btn" id="btn-ph-add" type="button">添加短语</button>
+      </div>
+      <div class="status" id="ph-status"></div>
+      <div id="phrases-list"></div>
     </div>
   </section>
 
@@ -457,7 +515,7 @@ function switchTab(tabName) {{
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
   document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabName));
   if (tabName === "restore") loadBackups();
-  if (tabName === "themes") loadThemes();
+  if (tabName === "themes") {{ loadThemes(); loadImportedDicts(); loadPhrases(); }}
 }}
 
 document.querySelectorAll(".tab").forEach(btn => {{
@@ -750,12 +808,16 @@ document.getElementById("btn-fix-apply").addEventListener("click", () => runFix(
 
 async function runTune(apply) {{
   const pageRaw = document.getElementById("tune-page").value.trim();
+  const fuzzyApply = document.getElementById("tune-fuzzy-apply").checked;
+  const fuzzyChecked = Array.from(document.querySelectorAll(".fuzzy-chk:checked")).map(el => el.value);
   const payload = {{
     layout: document.getElementById("tune-layout").value || null,
     hotkey: document.getElementById("tune-hotkey").value || null,
     page_size: pageRaw ? Number(pageRaw) : null,
     schema: document.getElementById("tune-schema").value || null,
     hidpi: document.getElementById("tune-hidpi").checked ? true : null,
+    shift_behavior: document.getElementById("tune-shift").value || null,
+    fuzzy: (fuzzyApply || fuzzyChecked.length > 0) ? (fuzzyChecked.length ? fuzzyChecked : ["none"]) : null,
     lang: LANG,
   }};
   const st = document.getElementById("tune-status");
@@ -863,6 +925,7 @@ async function runDictImport(dryRun) {{
     const res = await api("/api/dict/import", "POST", payload);
     st.textContent = res.message || "OK";
     pre.textContent = (res.samples || []).map(s => `${{s.word}}\\t${{s.pinyin}}\\t${{s.weight}}`).join("\\n");
+    if (!dryRun) loadImportedDicts();
   }} catch (e) {{
     st.textContent = "Error: " + e.message;
     pre.textContent = "";
@@ -870,6 +933,85 @@ async function runDictImport(dryRun) {{
 }}
 document.getElementById("btn-dict-preview").addEventListener("click", () => runDictImport(true));
 document.getElementById("btn-dict-apply").addEventListener("click", () => runDictImport(false));
+
+async function loadImportedDicts() {{
+  const el = document.getElementById("imported-dicts-list");
+  if (!el) return;
+  try {{
+    const data = await api("/api/dict/list");
+    const items = data.dicts || [];
+    if (!items.length) {{
+      el.innerHTML = `<p class="sub">尚未导入自定义词库。</p>`;
+      return;
+    }}
+    el.innerHTML = items.map(d => `
+      <div class="finding" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div><strong>${{esc(d.slug)}}</strong> <span class="sub">(${{d.entries}} 条 · ${{(d.size_bytes / 1024).toFixed(1)}} KB)</span></div>
+        <button class="btn danger" data-rm-dict="${{esc(d.slug)}}" type="button">移除</button>
+      </div>
+    `).join("");
+    el.querySelectorAll("button[data-rm-dict]").forEach(btn => {{
+      btn.addEventListener("click", async () => {{
+        const st = document.getElementById("dict-status");
+        try {{
+          const res = await api("/api/dict/remove", "POST", {{ slug: btn.dataset.rmDict }});
+          st.textContent = res.message || "Removed";
+          loadImportedDicts();
+        }} catch (e) {{
+          st.textContent = "Error: " + e.message;
+        }}
+      }});
+    }});
+  }} catch (_) {{}}
+}}
+document.getElementById("btn-dict-refresh").addEventListener("click", loadImportedDicts);
+
+async function loadPhrases() {{
+  const el = document.getElementById("phrases-list");
+  if (!el) return;
+  try {{
+    const data = await api("/api/phrases");
+    const items = data.phrases || [];
+    if (!items.length) {{
+      el.innerHTML = `<p class="sub">尚未添加个人快捷短语（例：输入 yx 自动展开邮箱）。</p>`;
+      return;
+    }}
+    el.innerHTML = items.map(p => `
+      <div class="finding" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div><code>${{esc(p.code)}}</code> → <strong>${{esc(p.text)}}</strong> <span class="sub">(权重 ${{p.weight}})</span></div>
+        <button class="btn danger" data-ph-code="${{esc(p.code)}}" data-ph-text="${{esc(p.text)}}" type="button">删除</button>
+      </div>
+    `).join("");
+    el.querySelectorAll("button[data-ph-code]").forEach(btn => {{
+      btn.addEventListener("click", async () => {{
+        const st = document.getElementById("ph-status");
+        try {{
+          const res = await api("/api/phrases/remove", "POST", {{ code: btn.dataset.phCode, text: btn.dataset.phText }});
+          st.textContent = res.message || "OK";
+          loadPhrases();
+        }} catch (e) {{
+          st.textContent = "Error: " + e.message;
+        }}
+      }});
+    }});
+  }} catch (_) {{}}
+}}
+document.getElementById("btn-ph-add").addEventListener("click", async () => {{
+  const st = document.getElementById("ph-status");
+  const code = document.getElementById("ph-code").value.trim();
+  const text = document.getElementById("ph-text").value.trim();
+  const weight = Number(document.getElementById("ph-weight").value || 100);
+  st.textContent = "...";
+  try {{
+    const res = await api("/api/phrases/add", "POST", {{ code, text, weight }});
+    st.textContent = res.message || "OK";
+    document.getElementById("ph-code").value = "";
+    document.getElementById("ph-text").value = "";
+    loadPhrases();
+  }} catch (e) {{
+    st.textContent = "Error: " + e.message;
+  }}
+}});
 
 document.getElementById("btn-bundle-export").addEventListener("click", async () => {{
   const st = document.getElementById("bundle-status");
@@ -959,10 +1101,16 @@ def create_ui_server(
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
 
+        def _safe_write(self, data: bytes) -> None:
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
         def _send_json(self, status: int, data: dict[str, Any]) -> None:
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self._send_headers(status, "application/json; charset=utf-8", len(body))
-            self.wfile.write(body)
+            self._safe_write(body)
 
         def _check_csrf(self) -> bool:
             got = self.headers.get("X-Imedoc-Token", "")
@@ -1019,6 +1167,14 @@ def create_ui_server(
                 return
             if path == "/api/themes":
                 self._send_json(HTTPStatus.OK, {"themes": [p.to_dict() for p in THEMES.values()]})
+                return
+            if path == "/api/dict/list":
+                snap = probe.collect()
+                self._send_json(HTTPStatus.OK, {"dicts": list_imported_dicts(snap)})
+                return
+            if path == "/api/phrases":
+                snap = probe.collect()
+                self._send_json(HTTPStatus.OK, {"phrases": [p.to_dict() for p in list_custom_phrases(snap)]})
                 return
             if path == "/api/backups":
                 items = list_backups(home_dir=probe.home_dir)
@@ -1162,8 +1318,8 @@ def create_ui_server(
                     self._send_json(HTTPStatus.OK, {"message": f"Theme {preset.fcitx5_theme_name} is already active."})
                     return
                 bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="theme")
-                if shutil.which("fcitx5-remote"):
-                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+                if snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
+                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -1171,6 +1327,65 @@ def create_ui_server(
                         "backup_id": bid,
                         "written_count": len(written),
                         "message": f"已应用皮肤「{preset.name_zh}」({preset.fcitx5_theme_name})，快照：{bid}",
+                    },
+                )
+                return
+
+            if path == "/api/phrases/add":
+                snap = probe.collect()
+                code = str(body.get("code") or "").strip()
+                text = str(body.get("text") or "").strip()
+                try:
+                    weight = int(body.get("weight") or 100)
+                    bid, _, entry = add_custom_phrase(snap, code, text, weight=weight)
+                except (TypeError, ValueError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                redeploy_rime_if_available(snap.active_framework, snap.home_dir)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "phrase": entry.to_dict(),
+                        "backup_id": bid,
+                        "message": f"已添加短语：{entry.code} → {entry.text}（快照：{bid}）",
+                    },
+                )
+                return
+
+            if path == "/api/phrases/remove":
+                snap = probe.collect()
+                code = str(body.get("code") or "").strip()
+                text = body.get("text")
+                try:
+                    bid, _, cnt = remove_custom_phrase(snap, code, text=str(text) if text else None)
+                except (FileNotFoundError, ValueError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                redeploy_rime_if_available(snap.active_framework, snap.home_dir)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"removed_count": cnt, "backup_id": bid, "message": f"已移除 {cnt} 条短语（快照：{bid}）"},
+                )
+                return
+
+            if path == "/api/dict/remove":
+                snap = probe.collect()
+                slug = str(body.get("slug") or "").strip()
+                if not slug:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "slug is required"})
+                    return
+                try:
+                    bid, removed_path = remove_imported_dict(snap, slug)
+                except (FileNotFoundError, ValueError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                redeploy_rime_if_available(snap.active_framework, snap.home_dir)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "removed": removed_path.name,
+                        "backup_id": bid,
+                        "message": f"已移除词库 {removed_path.name}（回滚快照：{bid}）",
                     },
                 )
                 return
@@ -1211,16 +1426,7 @@ def create_ui_server(
                     return
 
                 bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="import-dict")
-                if shutil.which("rime_deployer"):
-                    rdir = rime_user_dir(
-                        snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5",
-                        snap.home_dir,
-                    )
-                    bdir = rdir / "build"
-                    bdir.mkdir(parents=True, exist_ok=True)
-                    subprocess.run(["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)], check=False)
-                if shutil.which("fcitx5-remote"):
-                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
+                redeploy_rime_if_available(snap.active_framework, snap.home_dir)
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -1353,6 +1559,8 @@ def create_ui_server(
                         per_screen_dpi=body.get("hidpi"),
                         page_size=page_size,
                         schema=body.get("schema") or None,
+                        fuzzy=body.get("fuzzy"),
+                        shift_behavior=body.get("shift_behavior") or None,
                     )
                     ibus_gs = plan_ibus_gsettings_tune(snap, hotkey=body.get("hotkey") or None)
                 except ValueError as exc:
@@ -1377,11 +1585,8 @@ def create_ui_server(
                 if ibus_gs and shutil.which("gsettings"):
                     for s, k, v in ibus_gs:
                         subprocess.run(["gsettings", "set", s, k, v], check=False)
-                if any(a.category == "rime" for a in actions) and shutil.which("rime_deployer"):
-                    rdir = rime_user_dir(snap.active_framework, snap.home_dir)
-                    bdir = rdir / "build"
-                    bdir.mkdir(parents=True, exist_ok=True)
-                    subprocess.run(["rime_deployer", "--build", str(rdir), "/usr/share/rime-data", str(bdir)], check=False)
+                if any(a.category == "rime" for a in actions):
+                    redeploy_rime_if_available(snap.active_framework, snap.home_dir)
                 self._send_json(
                     HTTPStatus.OK,
                     {

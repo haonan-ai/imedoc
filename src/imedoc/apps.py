@@ -282,6 +282,48 @@ APP_RULES: tuple[AppRule, ...] = (
         ),
         supports_wayland_ime_flags=False,
     ),
+    AppRule(
+        app_id="siyuan",
+        display_name="SiYuan Note",
+        category="electron",
+        desktop_patterns=("siyuan.desktop", "org.b3log.siyuan.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="apifox",
+        display_name="Apifox",
+        category="electron",
+        desktop_patterns=("apifox.desktop", "cn.apifox.Apifox.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="postman",
+        display_name="Postman",
+        category="electron",
+        desktop_patterns=("postman.desktop", "com.getpostman.Postman.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="bilibili",
+        display_name="Bilibili Desktop",
+        category="electron",
+        desktop_patterns=("bilibili.desktop", "io.github.msojocs.bilibili.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="yesplaymusic",
+        display_name="YesPlayMusic / NetEase",
+        category="electron",
+        desktop_patterns=("yesplaymusic.desktop", "netease-cloud-music.desktop", "com.netease.CloudMusic.desktop"),
+        supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="steam",
+        display_name="Steam",
+        category="qt",
+        desktop_patterns=("steam.desktop", "com.valvesoftware.Steam.desktop"),
+        supports_wayland_ime_flags=False,
+    ),
 )
 
 
