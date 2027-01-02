@@ -66,7 +66,7 @@ jobs:
             test -f /usr/share/applications/imedoc.desktop
             test -f /usr/share/icons/hicolor/scalable/apps/imedoc.svg
             imedoc --version
-            imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"snapshot\"][\"pkg_manager\"]==\"apt\"; print(\"UBUNTU OK:\", d[\"snapshot\"][\"os_name\"])"
+            imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"system\"][\"pkg_manager\"]==\"apt\"; print(\"UBUNTU OK:\", d[\"system\"][\"os_name\"])"
             imedoc doctor --format sarif | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"version\"]==\"2.1.0\""
             imedoc setup --dry-run > /dev/null
             imedoc theme --list --json | python3 -c "import json,sys; assert len(json.load(sys.stdin))>=4"
@@ -78,7 +78,7 @@ jobs:
             pacman -Sy --noconfirm --needed python > /dev/null
             bash -n packaging/aur/PKGBUILD
             PYTHONPATH=src python3 -m imedoc --version
-            PYTHONPATH=src python3 -m imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"snapshot\"][\"pkg_manager\"]==\"pacman\"; print(\"ARCH OK:\", d[\"snapshot\"][\"os_name\"])"
+            PYTHONPATH=src python3 -m imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"system\"][\"pkg_manager\"]==\"pacman\"; print(\"ARCH OK:\", d[\"system\"][\"os_name\"])"
             PYTHONPATH=src python3 -m imedoc setup --dry-run | grep -q "pacman -S"
             PYTHONPATH=src python3 -m imedoc theme --list > /dev/null
           '
@@ -86,8 +86,9 @@ jobs:
         if: matrix.distro == 'fedora:41'
         run: |
           docker run --rm -v "$PWD:/work" -w /work fedora:41 bash -euo pipefail -c '
+            dnf install -y -q python3 > /dev/null
             PYTHONPATH=src python3 -m imedoc --version
-            PYTHONPATH=src python3 -m imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"snapshot\"][\"pkg_manager\"]==\"dnf\"; print(\"FEDORA OK:\", d[\"snapshot\"][\"os_name\"])"
+            PYTHONPATH=src python3 -m imedoc doctor --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"system\"][\"pkg_manager\"]==\"dnf\"; print(\"FEDORA OK:\", d[\"system\"][\"os_name\"])"
             PYTHONPATH=src python3 -m imedoc setup --dry-run | grep -q "dnf install"
             PYTHONPATH=src python3 -m imedoc theme --list > /dev/null
           '
