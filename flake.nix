@@ -15,7 +15,7 @@
         let
           imedoc = pkgs.python3Packages.buildPythonApplication {
             pname = "imedoc";
-            version = "0.27.0";
+            version = "0.28.0";
             pyproject = true;
             src = ./.;
 

@@ -1314,7 +1314,7 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
                 )
             )
 
-    # IME035: Strict Snap sandbox apps under Fcitx5 missing host GTK/Qt im-fcitx5.so module
+    # IME035: Strict Snap sandbox apps under Fcitx5 missing portal-capable Fcitx5 GTK/Qt module
     if fw == "fcitx5" and snapshot.snap_desktop_apps:
         gtk_im_forces_fcitx = any(
             occ.key == "GTK_IM_MODULE" and "fcitx" in occ.value.lower() for occ in snapshot.env_occurrences
@@ -1325,34 +1325,54 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
             or (snapshot.desktop == "gnome" and snapshot.session_type == "wayland")
         )
         if snap_at_risk:
-            snap_preview = ", ".join(snapshot.snap_desktop_apps[:5])
-            more = f" (+{len(snapshot.snap_desktop_apps) - 5})" if len(snapshot.snap_desktop_apps) > 5 else ""
-            findings.append(
-                Finding(
-                    code="IME035",
-                    severity="WARN",
-                    title_en=f"Snap sandbox app(s) detected under Fcitx5 ({snap_preview}{more})",
-                    title_zh=f"检测到 Snap 沙箱应用与 Fcitx5 存在兼容风险（{snap_preview}{more}）",
-                    detail_en=(
-                        f"Found {len(snapshot.snap_desktop_apps)} user-facing Snap desktop app(s) in `/var/lib/snapd/desktop/applications/` "
-                        f"({snap_preview}{more}). Strict Snap runtimes (`gnome-42-2204`/`gnome-46-2404`) do not bundle Fcitx5's host GTK/Qt "
-                        "IM module (`im-fcitx5.so`), so strict GTK Snaps (e.g. Firefox, Chromium, GIMP) often fail to type CJK under `GTK_IM_MODULE=fcitx`."
-                    ),
-                    detail_zh=(
-                        f"在 `/var/lib/snapd/desktop/applications/` 中检测到 {len(snapshot.snap_desktop_apps)} 个 Snap 桌面应用"
-                        f"（{snap_preview}{more}）。Ubuntu 严格 Snap 运行时（`gnome-42-2204`/`gnome-46-2404`）默认未打包宿主机 Fcitx5 的 GTK/Qt 插件（`im-fcitx5.so`），"
-                        "导致严格沙箱里的 GTK/Electron 应用在 `GTK_IM_MODULE=fcitx` 下经常完全打不出中文。"
-                    ),
-                    suggestion_en=(
-                        "Run `imedoc fix` to patch Electron/Chromium Snap launchers; for strict GTK Snaps (Firefox/GIMP) that still drop CJK, "
-                        "use Fcitx5's IBus frontend bridge (`GTK_IM_MODULE=ibus` for that app) or switch those apps to native `.deb` / Flatpak builds."
-                    ),
-                    suggestion_zh=(
-                        "Electron/Chromium 类 Snap 请先运行 `imedoc fix` 自动补齐启动参数；若 Firefox / GIMP 等纯 GTK 严格沙箱仍无法输入中文，"
-                        "建议对其走 Fcitx5 的 IBus 桥接（局部设置 `GTK_IM_MODULE=ibus`）或换装原生 `.deb` / Flatpak 版本。"
-                    ),
+            user_apps_dir = snapshot.home_dir / ".local/share/applications"
+            unpatched_snaps: list[str] = []
+            for sf in snapshot.snap_desktop_apps:
+                up = user_apps_dir / sf
+                if up.is_file():
+                    try:
+                        utxt = up.read_text(encoding="utf-8", errors="ignore")
+                    except OSError:
+                        utxt = ""
+                    if "IBUS_USE_PORTAL=1" in utxt and "GTK_IM_MODULE=ibus" in utxt:
+                        continue
+                unpatched_snaps.append(sf)
+
+            if unpatched_snaps:
+                from .apps import match_app_rule
+
+                tracked_unpatched = [sf for sf in unpatched_snaps if match_app_rule(sf) is not None]
+                snap_preview = ", ".join(unpatched_snaps[:5])
+                more = f" (+{len(unpatched_snaps) - 5})" if len(unpatched_snaps) > 5 else ""
+                findings.append(
+                    Finding(
+                        code="IME035",
+                        severity="WARN",
+                        title_en=f"Strict Snap sandbox app(s) under Fcitx5 need IBus portal bridge ({snap_preview}{more})",
+                        title_zh=f"严格 Snap 沙箱应用在 Fcitx5 下需要 IBus 门户桥接修复（{snap_preview}{more}）",
+                        detail_en=(
+                            f"Found {len(unpatched_snaps)} unpatched strict Snap app(s) ({snap_preview}{more}). "
+                            "Ubuntu's `gnome-42-2204`/`gnome-46-2404` Snap runtimes do not bundle Fcitx5's `im-fcitx5.so` "
+                            "(only legacy Fcitx 4 `im-fcitx.so` without portal support, and no GTK 4 Fcitx module), while Snap AppArmor permits "
+                            "`org.freedesktop.portal.IBus` (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`) handled natively by Fcitx5's `libibusfrontend.so`."
+                        ),
+                        detail_zh=(
+                            f"检测到 {len(unpatched_snaps)} 个未适配的严格 Snap 沙箱应用（{snap_preview}{more}）。"
+                            "Ubuntu 的 `gnome-42-2204`/`gnome-46-2404` 运行时未打包 Fcitx5 的 `im-fcitx5.so`（仅含旧版 Fcitx 4 插件且无 GTK 4 模块），"
+                            "但 Snap AppArmor 原生放行 `org.freedesktop.portal.IBus`，可通过 `GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1` 桥接到 Fcitx5 内置的 `libibusfrontend.so`。"
+                        ),
+                        suggestion_en=(
+                            "Run `imedoc fix` to auto-patch tracked Snap launchers (Firefox/Chromium/Obsidian/Slack/Discord/Brave/GIMP) with "
+                            "`GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1` (ensure `ibus-daemon` is not also running); for untracked or strict Qt Snaps that still fail, install native `.deb` / Flatpak builds."
+                        ),
+                        suggestion_zh=(
+                            "运行 `imedoc fix` 可自动为 Firefox/Chromium/Obsidian/Slack/Discord/Brave/GIMP 等严格 Snap 注入 "
+                            "`GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1` 走 Fcitx5 IBus 门户桥接（同时需确保没有残留 `ibus-daemon` 抢占总线）；少数严格 Qt Snap 如仍失效建议换装原生 `.deb` / Flatpak。"
+                        ),
+                        auto_fixable=bool(tracked_unpatched),
+                        fix_category="apps" if tracked_unpatched else "",
+                    )
                 )
-            )
 
     if not findings:
         findings.append(

@@ -824,6 +824,7 @@ class SystemProbe:
                 exec_lines = extract_exec_lines(content)
             except OSError:
                 exec_lines = ()
+            snap_conf = self._detect_snap_confinement(fname, content) if is_snap else ""
             apps.append(
                 InstalledApp(
                     app_id=rule.app_id,
@@ -835,6 +836,7 @@ class SystemProbe:
                     active_path=active_path,
                     exec_lines=exec_lines,
                     is_snap=is_snap,
+                    snap_confinement=snap_conf,
                 )
             )
         return apps
@@ -1101,8 +1103,34 @@ class SystemProbe:
             return {}
         return {k: v.strip() for k, v in env_cfg.items() if k in IME_ENV_KEYS and isinstance(v, str) and v.strip()}
 
+    def _detect_snap_confinement(self, desktop_filename: str, content: str) -> str:
+        """Detect whether a Snap desktop app uses 'classic' or 'strict' confinement."""
+        snap_name = ""
+        for raw in content.splitlines():
+            s = raw.strip()
+            if s.startswith("X-SnapInstanceName="):
+                snap_name = s.split("=", 1)[1].strip()
+                break
+        if not snap_name and "_" in desktop_filename:
+            snap_name = desktop_filename.split("_", 1)[0].strip()
+        if snap_name:
+            meta = self._sys_path(f"/snap/{snap_name}/current/meta/snap.yaml")
+            if meta.is_file():
+                try:
+                    for raw in meta.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        s = raw.strip()
+                        if s.startswith("confinement:"):
+                            val = s.split(":", 1)[1].strip().lower()
+                            if val in {"classic", "strict", "devmode"}:
+                                return val
+                except OSError:
+                    pass
+        if snap_name in {"code", "code-insiders", "sublime-text", "intellij-idea-community", "intellij-idea-ultimate", "pycharm-community", "pycharm-professional"}:
+            return "classic"
+        return "strict"
+
     def _detect_snap_desktop_apps(self) -> tuple[str, ...]:
-        """List user-facing Snap desktop entries in /var/lib/snapd/desktop/applications/."""
+        """List user-facing strict-confinement Snap desktop entries in /var/lib/snapd/desktop/applications/."""
         snap_dir = self._sys_path("/var/lib/snapd/desktop/applications")
         if not snap_dir.is_dir():
             return ()
@@ -1123,6 +1151,8 @@ class SystemProbe:
             except OSError:
                 continue
             if _is_hidden_desktop_entry(content):
+                continue
+            if self._detect_snap_confinement(p.name, content) == "classic":
                 continue
             found.append(p.name)
         return tuple(found)

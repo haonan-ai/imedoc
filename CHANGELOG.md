@@ -2,6 +2,14 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.28.0] - 2027-01-02
+
+### Added
+- **Strict Snap Fcitx5-IBus Portal Auto-Fix (`imedoc fix` + `IME035`) & Firefox/GIMP Snap Support (40 → 42 Tracked Apps)**:
+  - Detects Snap `confinement` (`strict` vs `classic`) directly from `/snap/<name>/current/meta/snap.yaml` (keeping classic Snaps like VS Code untouched and preventing false positives).
+  - For strict-confinement Snap apps (Firefox, Chromium, Obsidian, Slack, Discord, Brave, Postman, Signal, GIMP) under Fcitx5 on X11 or GNOME Wayland, `imedoc fix` now automatically writes user-local `.desktop` overrides with `GTK_IM_MODULE=ibus IBUS_USE_PORTAL=1 XMODIFIERS=@im=fcitx` so strict Snaps route cleanly through Snap AppArmor's permitted `org.freedesktop.portal.IBus` directly into Fcitx5's built-in `libibusfrontend.so` (and leaves non-Snap `.deb`/RPM/Arch/Flatpak Firefox & GIMP untouched).
+  - Upgraded `IME035` to `auto_fixable=True` when tracked strict Snaps are unpatched and to clear automatically once `imedoc fix` patches them.
+
 ## [0.27.0] - 2027-01-02
 
 ### Added

@@ -96,7 +96,7 @@ APP_RULES: tuple[AppRule, ...] = (
         app_id="signal",
         display_name="Signal Desktop",
         category="electron",
-        desktop_patterns=("signal-desktop.desktop", "org.signal.Signal.desktop"),
+        desktop_patterns=("signal-desktop.desktop", "org.signal.Signal.desktop", "signal-desktop_signal-desktop.desktop"),
         supports_wayland_ime_flags=True,
     ),
     AppRule(
@@ -173,14 +173,28 @@ APP_RULES: tuple[AppRule, ...] = (
         app_id="brave",
         display_name="Brave Browser",
         category="chromium",
-        desktop_patterns=("brave-browser.desktop", "com.brave.Browser.desktop"),
+        desktop_patterns=("brave-browser.desktop", "com.brave.Browser.desktop", "brave_brave.desktop"),
         supports_wayland_ime_flags=True,
+    ),
+    AppRule(
+        app_id="firefox",
+        display_name="Firefox",
+        category="gtk",
+        desktop_patterns=("firefox_firefox.desktop", "firefox.desktop", "org.mozilla.firefox.desktop"),
+        supports_wayland_ime_flags=False,
+    ),
+    AppRule(
+        app_id="gimp",
+        display_name="GIMP",
+        category="gtk",
+        desktop_patterns=("gimp_gimp.desktop", "gimp.desktop", "org.gimp.GIMP.desktop"),
+        supports_wayland_ime_flags=False,
     ),
     AppRule(
         app_id="obsidian",
         display_name="Obsidian",
         category="electron",
-        desktop_patterns=("obsidian.desktop", "md.obsidian.Obsidian.desktop"),
+        desktop_patterns=("obsidian.desktop", "md.obsidian.Obsidian.desktop", "obsidian_obsidian.desktop"),
         supports_wayland_ime_flags=True,
     ),
     AppRule(
@@ -300,7 +314,7 @@ APP_RULES: tuple[AppRule, ...] = (
         app_id="postman",
         display_name="Postman",
         category="electron",
-        desktop_patterns=("postman.desktop", "com.getpostman.Postman.desktop"),
+        desktop_patterns=("postman.desktop", "com.getpostman.Postman.desktop", "postman_postman.desktop"),
         supports_wayland_ime_flags=True,
     ),
     AppRule(
@@ -321,7 +335,7 @@ APP_RULES: tuple[AppRule, ...] = (
         app_id="steam",
         display_name="Steam",
         category="qt",
-        desktop_patterns=("steam.desktop", "com.valvesoftware.Steam.desktop"),
+        desktop_patterns=("steam.desktop", "com.valvesoftware.Steam.desktop", "steam_steam.desktop"),
         supports_wayland_ime_flags=False,
     ),
 )
@@ -372,6 +386,27 @@ def resolve_app_patch_spec(
     im_tok = im_env_token(fw)
     session = snapshot.session_type
     desktop = snapshot.desktop
+    is_strict_snap = app.is_snap and app.snap_confinement != "classic"
+
+    if app.category == "gtk":
+        # Native .deb/RPM/Arch/Flatpak GTK apps work with host IM modules directly;
+        # only strict Snap GTK apps (e.g. Ubuntu Firefox/GIMP Snaps) under Fcitx5 on X11 or GNOME Wayland
+        # need Fcitx5's IBus portal bridge (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`) because Ubuntu's
+        # gnome-42-2204/gnome-46-2404 Snap runtimes do not bundle Fcitx5's portal-capable GTK IM module.
+        if is_strict_snap and fw == "fcitx5" and (session == "x11" or (desktop == "gnome" and session == "wayland")):
+            spec = ExecPatchSpec(
+                env_vars={
+                    "GTK_IM_MODULE": "ibus",
+                    "IBUS_USE_PORTAL": "1",
+                    "XMODIFIERS": "@im=fcitx",
+                }
+            )
+            return (
+                spec,
+                f"Strict Snap GTK app {app.display_name} routes through Fcitx5's built-in IBus D-Bus portal (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`).",
+                f"严格沙箱 Snap 应用 {app.display_name} 通过 `GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1` 走 Fcitx5 内置 IBus 门户桥接（绕开 Snap 运行时缺少 Fcitx5 插件问题）。",
+            )
+        return None, "", ""
 
     if app.category == "qt":
         spec = ExecPatchSpec(
@@ -427,6 +462,27 @@ def resolve_app_patch_spec(
     if app.category in {"electron", "chromium"} and allows_ozone_flags:
         if session == "wayland":
             if desktop == "gnome" and fw == "fcitx5":
+                if is_strict_snap:
+                    spec = ExecPatchSpec(
+                        env_vars={
+                            "XMODIFIERS": "@im=fcitx",
+                            "GTK_IM_MODULE": "ibus",
+                            "IBUS_USE_PORTAL": "1",
+                            "QT_IM_MODULE": "fcitx",
+                        },
+                        cli_flags=("--ozone-platform=x11",),
+                        remove_flag_prefixes=(
+                            "--ozone-platform",
+                            "--ozone-platform-hint",
+                            "--enable-wayland-ime",
+                            "--wayland-text-input-version",
+                        ),
+                    )
+                    return (
+                        spec,
+                        f"Strict Snap {app.display_name} on GNOME Wayland + Fcitx5 uses XWayland + Fcitx5's IBus D-Bus portal (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`).",
+                        f"GNOME Wayland + Fcitx5 下的严格 Snap 应用 {app.display_name} 通过 XWayland + Fcitx5 IBus 门户桥接（`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`）解决沙箱无中文问题。",
+                    )
                 spec = ExecPatchSpec(
                     env_vars={
                         "XMODIFIERS": "@im=fcitx",
@@ -462,6 +518,19 @@ def resolve_app_patch_spec(
                     f"为 {app.display_name} 启用原生 Wayland text-input-v3 输入法支持（适配 {desktop}/{fw}）。",
                 )
         elif session == "x11" and fw == "fcitx5":
+            if is_strict_snap:
+                spec = ExecPatchSpec(
+                    env_vars={
+                        "XMODIFIERS": "@im=fcitx",
+                        "GTK_IM_MODULE": "ibus",
+                        "IBUS_USE_PORTAL": "1",
+                    }
+                )
+                return (
+                    spec,
+                    f"Strict Snap {app.display_name} on X11 + Fcitx5 routes via Fcitx5's IBus D-Bus portal (`GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1`).",
+                    f"X11 + Fcitx5 下的严格 Snap 应用 {app.display_name} 通过 `GTK_IM_MODULE=ibus` + `IBUS_USE_PORTAL=1` 走 Fcitx5 内置 IBus 门户桥接。",
+                )
             spec = ExecPatchSpec(
                 env_vars={
                     "XMODIFIERS": "@im=fcitx",

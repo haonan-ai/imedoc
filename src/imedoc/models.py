@@ -41,6 +41,7 @@ class InstalledApp:
     active_path: Path
     exec_lines: tuple[str, ...] = ()
     is_snap: bool = False
+    snap_confinement: str = ""  # "strict", "classic", or ""
 
 
 ARCH_FAMILY_IDS = frozenset({"arch", "cachyos", "endeavouros", "manjaro", "garuda", "artix", "archcraft"})
@@ -189,6 +190,7 @@ class SystemSnapshot:
                     "active_path": str(a.active_path),
                     "has_user_override": a.user_path is not None,
                     "is_snap": a.is_snap,
+                    "snap_confinement": a.snap_confinement,
                 }
                 for a in self.installed_apps
             ],

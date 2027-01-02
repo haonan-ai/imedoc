@@ -138,8 +138,8 @@ imedoc restore latest
 - **Composable Setup, Interactive Wizard & Local Web UI (`imedoc setup`, `imedoc ui`)**:
   - Pick any combination via `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou`, launch the terminal wizard (`imedoc setup -i`), or use the local-only zero-CDN Web UI (`imedoc ui` on `127.0.0.1`).
   - Built-in presets also remain available: `gnome-ibus-rime` (native GNOME Wayland stability), `fcitx5-rime`, `fcitx5-wanxiang`, `fcitx5-frost`, `ibus-frost`, `fcitx5-pinyin`, `ja-mozc`, and `ko-hangul` across `apt`, `pacman`, `dnf`/`rpm-ostree`, and `zypper`.
-- **Safe User-Local App Compatibility Fixer (`imedoc fix`, 40 tracked apps)**:
-  Automatically scans and patches **40 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Microsoft Edge, Brave, Obsidian, SiYuan Note, Apifox, Postman, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Bilibili, YesPlayMusic, Steam, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
+- **Safe User-Local App Compatibility Fixer (`imedoc fix`, 42 tracked apps)**:
+  Automatically scans and patches **42 CJK-sensitive desktop apps** (VS Code deb/Snap/Flathub, Google Antigravity, Cursor, Windsurf, Kiro, Trae, Ghostty, Google Chrome, Chromium, Firefox Snap, GIMP Snap, Microsoft Edge, Brave, Obsidian, SiYuan Note, Apifox, Postman, Discord, Slack, WeChat Linux, QQ Linux, Feishu/Lark, DingTalk, Bilibili, YesPlayMusic, Steam, Typora, Telegram, Zed, Sublime Text, WPS Office, JetBrains IDEs, Flatpak/Bottles, and more) via XDG user-local overrides (`~/.local/share/applications/`), never mutating `/usr/share/applications/` so system upgrades never wipe your fixes.
   - Correctly distinguishes **GNOME Wayland + Fcitx5** (XWayland + IM env vars) vs **KDE/Sway Wayland or GNOME + IBus** (native `--enable-wayland-ime --wayland-text-input-version=3`).
   - Strictly idempotent: running `imedoc fix` twice produces zero duplicate flags.
 - **HiDPI / Layout / Hotkey Tuner & Dictionary Updater (`imedoc tune`, `imedoc update`)**:
@@ -154,7 +154,7 @@ imedoc restore latest
 
 | Tool | Diagnoses Env & App Bugs | Smart GNOME/KDE Wayland Selection | Auto-Fixes VS Code / Chrome / WeChat / WPS | Unified Diff `--dry-run` & Rollback | Zero External Deps |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`imedoc`** | **Yes (35 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (40 apps + Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
+| **`imedoc`** | **Yes (35 rules + JSON/MD/HTML/SARIF)** | **Yes** | **Yes (42 apps + Snap/Flatpak/Bottles)** | **Yes (SHA-256 + gsettings)** | **Yes** |
 | `fcitx5-diagnose` | Text dump only | No | No | No | Yes |
 | `oh-my-rime` | Rime config only | No | No | No | No |
 | `rime-auto-deploy` | No (last update 2024) | No | No | No | No (Ruby) |

@@ -137,8 +137,8 @@ imedoc restore latest
 - **自由组合装机、交互式向导与本地可视化 Web UI（`imedoc setup` / `imedoc ui`）**：
   - 支持通过 `--framework fcitx5|ibus --engine rime|pinyin --dict rime-ice|wanxiang|rime-frost --schema full|flypy|mspy|zrm|sogou` 自由搭配，也可启动终端交互向导（`imedoc setup -i`）或纯本地零外网请求 Web UI（`imedoc ui`，仅监听 `127.0.0.1`）。
   - 同时保留开箱预设：`gnome-ibus-rime`（Ubuntu GNOME Wayland 零坑稳妥版）、`fcitx5-rime`、`fcitx5-wanxiang`、`fcitx5-frost`、`ibus-frost`、`fcitx5-pinyin`、`ja-mozc`、`ko-hangul`，支持 `apt`/`pacman`/`dnf`/`rpm-ostree`/`zypper` 与 `--mirror` 国内镜像加速。
-- **安全的用户态应用兼容修复（`imedoc fix`，覆盖 40 款应用）**：
-  自动扫描并修复 **40 款中文敏感桌面应用**（VS Code deb/Snap/Flathub、Google Antigravity、Cursor、Windsurf、Kiro、Trae、Ghostty、Chrome、Chromium、Edge、Brave、Obsidian、思源笔记 SiYuan、Apifox、Postman、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、哔哩哔哩、YesPlayMusic、Steam、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE 等，原生兼容 Flatpak `--env=` 与 Bottles 容器穿透）。
+- **安全的用户态应用兼容修复（`imedoc fix`，覆盖 42 款应用，含严格 Snap 自动桥接）**：
+  自动扫描并修复 **42 款中文敏感桌面应用**（VS Code deb/Snap/Flathub、Google Antigravity、Cursor、Windsurf、Kiro、Trae、Ghostty、Chrome、Chromium、Firefox Snap、GIMP Snap、Edge、Brave、Obsidian、思源笔记 SiYuan、Apifox、Postman、Discord、Slack、微信 Linux 版、QQ Linux、飞书、钉钉、哔哩哔哩、YesPlayMusic、Steam、Typora、Telegram、Zed、Sublime Text、WPS Office、JetBrains IDE 等，原生兼容严格 Snap `IBUS_USE_PORTAL=1` 桥接、Flatpak `--env=` 与 Bottles 容器穿透）。
   - 所有修改均落在用户目录（`~/.local/share/applications/`、`~/.config/environment.d/`），**绝不修改 `/usr/share/applications/`**，系统 `apt` 升级不覆盖；
   - 精准区分 **GNOME Wayland + Fcitx5**（通过 XWayland + 环境变量绕开 Mutter 缺陷）与 **KDE/Sway Wayland 或 IBus**（启用原生 `--enable-wayland-ime --wayland-text-input-version=3`）；
   - 严格幂等：重复执行 `imedoc fix` 零重复参数。
