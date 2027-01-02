@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.35.1] - 2027-01-02
+
+### Fixed
+- **Clean-Runner CI Isolation (`tests/test_v0350_settings_readback_and_ux.py`)**: Use a deterministic Fcitx5 stub probe in `test_per_category_fix_only_touches_requested_category` so tests pass cleanly on minimal CI runners without host `fcitx5` installed.
+
 ## [0.35.0] - 2027-01-02
 
 ### Fixed & Improved

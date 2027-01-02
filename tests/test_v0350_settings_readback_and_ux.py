@@ -9,9 +9,18 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+from imedoc.models import PackageStatus
 from imedoc.probe import SystemProbe
 from imedoc.status import read_current_settings
 from imedoc.webui import _format_app_label, create_ui_server
+
+
+class _Fcitx5StubProbe(SystemProbe):
+    def collect(self):
+        snap = super().collect()
+        snap.im_config_active = "fcitx5"
+        snap.packages["fcitx5"] = PackageStatus(name="fcitx5", state="ii")
+        return snap
 
 
 class SettingsReadbackAndUXTests(unittest.TestCase):
@@ -69,7 +78,7 @@ class SettingsReadbackAndUXTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
             (home / ".config/fcitx5").mkdir(parents=True)
-            probe = SystemProbe(home_dir=home, session_override="wayland", desktop_override="gnome")
+            probe = _Fcitx5StubProbe(home_dir=home, session_override="wayland", desktop_override="gnome")
             srv, token = create_ui_server(probe, host="127.0.0.1", port=0, lang="zh")
             t = threading.Thread(target=srv.serve_forever, daemon=True)
             t.start()
