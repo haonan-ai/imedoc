@@ -1181,7 +1181,67 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
         )
 
     return findings
+def render_doctor_sarif(findings: list[Finding], lang: str = "en") -> str:
+    """Render diagnostic findings as SARIF 2.1.0 JSON."""
+    home = str(Path.home())
 
+    severity_levels = {
+        "ERROR": "error",
+        "WARN": "warning",
+        "INFO": "note",
+        "OK": "none",
+    }
+
+    def redact(value: str) -> str:
+        return value.replace(home, "~") if home else value
+
+    rules = []
+    results = []
+
+    for finding in findings:
+        title = finding.title_zh if lang == "zh" else finding.title_en
+        detail = finding.detail_zh if lang == "zh" else finding.detail_en
+        suggestion = finding.suggestion_zh if lang == "zh" else finding.suggestion_en
+
+        rules.append({
+            "id": finding.code,
+            "shortDescription": {"text": redact(title)},
+        })
+
+        message = redact(f"{title}: {detail}" if detail else title)
+
+        result = {
+            "ruleId": finding.code,
+            "level": severity_levels.get(finding.severity, "warning"),
+            "message": {"text": message},
+            "properties": {
+                "title": redact(title),
+                "detail": redact(detail),
+                "fix_hint": redact(suggestion),
+            },
+        }
+        results.append(result)
+
+    # Avoid duplicate rule definitions.
+    unique_rules = list({rule["id"]: rule for rule in rules}.values())
+
+    payload = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "imedoc",
+                        "rules": unique_rules,
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+
+    return json.dumps(payload, indent=2, ensure_ascii=False)
 
 def render_doctor_report(
     snapshot: SystemSnapshot,

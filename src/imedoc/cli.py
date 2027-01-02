@@ -11,7 +11,13 @@ from pathlib import Path
 
 from . import __version__
 from .backup import create_backup, list_backups, restore_backup, snapshot_gsettings_keys
-from .doctor import render_doctor_html, render_doctor_markdown, render_doctor_report, run_diagnostics
+from .doctor import (
+    render_doctor_html,
+    render_doctor_markdown,
+    render_doctor_report,
+    render_doctor_sarif,
+    run_diagnostics,
+)
 from .fixer import apply_fixes, format_diff_preview, plan_fixes
 from .i18n import detect_lang, t
 from .presets import ENGINES, FRAMEWORKS, PRESETS, RIME_DICT_ALIASES, recommend_preset
@@ -70,7 +76,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--json", action="store_true", help="Output structured JSON report.")
     p_doc.add_argument("--markdown", "--md", action="store_true", help="Output GitHub-Flavored Markdown table (for issues/forums).")
     p_doc.add_argument("--html", default="", help="Write a self-contained offline HTML diagnostic report to PATH.")
-
+    p_doc.add_argument(
+        "--format",
+        choices=("sarif",),
+        default="",
+        help="Output format (sarif).",
+    )
     # fix
     p_fix = sub.add_parser("fix", help="Preview or apply safe user-local IME compatibility fixes.")
     _add_lang(p_fix)
@@ -296,16 +307,23 @@ def _run_interactive_setup_wizard(lang: str, rec_framework: str) -> tuple[str, s
 def cmd_doctor(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
     snap = probe.collect()
     findings = run_diagnostics(snap)
+
     if args.html:
         hp = Path(args.html)
         hp.parent.mkdir(parents=True, exist_ok=True)
         hp.write_text(render_doctor_html(snap, findings, lang=lang), encoding="utf-8")
         print(f"已生成离线 HTML 体检报告：{hp}" if lang == "zh" else f"Wrote offline HTML diagnostic report: {hp}")
         return 0
+
+    if getattr(args, "format", "") == "sarif":
+        print(render_doctor_sarif(findings, lang=lang))
+        return 0
+
     if args.markdown:
         print(render_doctor_markdown(snap, findings, lang=lang))
     else:
         print(render_doctor_report(snap, findings, lang=lang, as_json=args.json))
+
     has_errors = any(f.severity == "ERROR" for f in findings)
     return 1 if has_errors and not args.json and not args.markdown else 0
 
