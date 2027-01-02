@@ -2,6 +2,18 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.30.0] - 2027-01-02
+
+### Added
+- **Fcitx5 Daily-Driver Tuner & Built-in Pinyin Parity (`imedoc tune` + `imedoc ui`)** (all INI keys verified against upstream `fcitx5-rime` & `fcitx5-chinese-addons` C++ headers):
+  - **Preedit Anti-Flicker (`--preedit-mode none|composing|preview`)**: Patches `PreeditMode` & `PreeditCursorPositionAtBeginning=True` in `~/.config/fcitx5/conf/rime.conf` and `pinyin.conf` to stop embedded preedit cursor jumping in Electron, JetBrains, WeChat, and WPS.
+  - **Smart Half-Width Punctuation (`--smart-punctuation` / `--no-smart-punctuation`)**: Patches `HalfWidthPuncAfterLetterOrNumber` in `~/.config/fcitx5/conf/punctuation.conf` so typing `3.14` or `https://` stays half-width in Chinese mode.
+  - **Cloud Pinyin China/Privacy Switch (`--cloud-pinyin off|baidu|google`)**: Patches `CloudPinyinEnabled` in `pinyin.conf` and `Backend=Baidu|Google` in `cloudpinyin.conf` (preventing China `GoogleCN` candidate stalls or disabling cloud lookups entirely for privacy).
+  - **Fcitx5 Built-in Pinyin Parity**: Mirrors `--schema` (`ShuangpinProfile`), `--fuzzy` (`[Fuzzy]`), and `--page-size` (`PageSize`) into `~/.config/fcitx5/conf/pinyin.conf` for users running Fcitx5 built-in Pinyin/Shuangpin without Rime.
+
+### Fixed
+- **Combined `--schema` + `--fuzzy` First-Run Patch**: When switching Rime schema and enabling fuzzy pinyin in the same `imedoc tune` command before `default.custom.yaml` exists, `plan_tune_actions()` now patches both the base schema and the newly selected schema in one pass instead of requiring a second run.
+
 ## [0.29.0] - 2027-01-02
 
 ### Added

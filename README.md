@@ -74,8 +74,8 @@ imedoc ui
 # Optional: Double Pinyin + Wanxiang open grammar model (CC-BY-4.0) for stronger long-sentence accuracy
 imedoc setup --schema flypy --with-grammar
 
-# Optional: Tune HiDPI font, horizontal/vertical layout, fuzzy pinyin, Left Shift behavior, or Super+Space hotkey
-imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code
+# Optional: Tune HiDPI font, horizontal/vertical layout, fuzzy pinyin, Left Shift, preedit anti-flicker, smart punctuation, or Cloud Pinyin
+imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code --preedit-mode none --smart-punctuation --cloud-pinyin baidu
 
 # Apply one of 6 built-in minimal Fcitx5 themes (wechat-light/dark, macos-light, nord-dark, catppuccin-mocha, solarized-light)
 imedoc theme wechat-light --layout horizontal

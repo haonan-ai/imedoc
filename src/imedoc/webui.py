@@ -374,6 +374,23 @@ pre {{ background:var(--card2); border:1px solid var(--border); border-radius:8p
             <option value="noop">禁用左 Shift 防误触 (noop)</option>
           </select>
         </label>
+        <label><span>内嵌预编辑防闪烁 (Fcitx5)</span>
+          <select id="tune-preedit">
+            <option value="">保持不变</option>
+            <option value="none">关闭内嵌预编辑（推荐：防 Electron/IDE 光标乱跳）</option>
+            <option value="composing">显示拼音编码 (composing)</option>
+            <option value="preview">显示预选上屏词 (preview)</option>
+          </select>
+        </label>
+        <label><span>云拼音与隐私 (Fcitx5 内置拼音)</span>
+          <select id="tune-cloud-pinyin">
+            <option value="">保持不变</option>
+            <option value="off">关闭云拼音（纯离线隐私优先）</option>
+            <option value="baidu">开启 · 百度后端（国内秒响应）</option>
+            <option value="google">开启 · Google 后端</option>
+          </select>
+        </label>
+        <label class="chk"><input id="tune-smart-punc" type="checkbox"> <span>数字/英文后自动半角标点（防 3.14 变 3。14）</span></label>
       </div>
       <div class="row" style="align-items:center;">
         <span class="sub" style="margin-right:4px;">模糊音（勾选后应用）：</span>
@@ -848,6 +865,9 @@ async function runTune(apply) {{
     schema: document.getElementById("tune-schema").value || null,
     hidpi: document.getElementById("tune-hidpi").checked ? true : null,
     shift_behavior: document.getElementById("tune-shift").value || null,
+    preedit_mode: document.getElementById("tune-preedit").value || null,
+    cloud_pinyin: document.getElementById("tune-cloud-pinyin").value || null,
+    smart_punctuation: document.getElementById("tune-smart-punc").checked ? true : null,
     fuzzy: (fuzzyApply || fuzzyChecked.length > 0) ? (fuzzyChecked.length ? fuzzyChecked : ["none"]) : null,
     lang: LANG,
   }};
@@ -1816,6 +1836,9 @@ def create_ui_server(
                         schema=body.get("schema") or None,
                         fuzzy=body.get("fuzzy"),
                         shift_behavior=body.get("shift_behavior") or None,
+                        preedit_mode=body.get("preedit_mode") or None,
+                        smart_punctuation=body.get("smart_punctuation"),
+                        cloud_pinyin=body.get("cloud_pinyin") or None,
                     )
                     ibus_gs = plan_ibus_gsettings_tune(snap, hotkey=body.get("hotkey") or None)
                 except ValueError as exc:

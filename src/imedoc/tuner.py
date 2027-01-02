@@ -113,6 +113,40 @@ HOTKEY_MAP: dict[str, str] = {
 
 SHIFT_BEHAVIOR_CHOICES: tuple[str, ...] = ("commit_code", "inline_ascii", "clear", "noop")
 
+PREEDIT_MODE_CHOICES: tuple[str, ...] = ("none", "composing", "preview")
+CLOUD_PINYIN_CHOICES: tuple[str, ...] = ("off", "baidu", "google")
+
+# Verified against upstream fcitx/fcitx5-chinese-addons (im/pinyin/pinyin.h)
+FCITX5_SHUANGPIN_PROFILE_MAP: dict[str, str] = {
+    "flypy": "Xiaohe",
+    "xiaohe": "Xiaohe",
+    "double_pinyin_flypy": "Xiaohe",
+    "zrm": "Ziranma",
+    "double_pinyin": "Ziranma",
+    "mspy": "MS",
+    "double_pinyin_mspy": "MS",
+    "ziguang": "Ziguang",
+    "double_pinyin_ziguang": "Ziguang",
+    "abc": "ABC",
+    "znabc": "ABC",
+    "double_pinyin_abc": "ABC",
+    "jiajia": "PinyinJiajia",
+    "pyjj": "PinyinJiajia",
+    "double_pinyin_jiajia": "PinyinJiajia",
+    "gbpy": "GB Standard",
+}
+
+FCITX5_FUZZY_KEY_MAP: dict[str, str] = {
+    "zh-z": "Z_ZH",
+    "ch-c": "C_CH",
+    "sh-s": "S_SH",
+    "l-n": "L_N",
+    "f-h": "F_H",
+    "an-ang": "AN_ANG",
+    "en-eng": "EN_ENG",
+    "in-ing": "IN_ING",
+}
+
 FUZZY_PINYIN_RULES: dict[str, tuple[str, ...]] = {
     "zh-z": ("derive/^zh/z/", "derive/^z([^h])/zh$1/"),
     "ch-c": ("derive/^ch/c/", "derive/^c([^h])/ch$1/"),
@@ -644,6 +678,117 @@ def patch_fcitx5_trigger_hotkey(existing: str | None, hotkey: str) -> str:
     return _patch_ini_section(existing, "Hotkey/TriggerKeys", {"0": HOTKEY_MAP[key_norm]})
 
 
+def _patch_top_level_ini(existing: str | None, updates: dict[str, str]) -> str:
+    """Losslessly update top-level key=value entries before any [Section] header."""
+    if not updates:
+        return existing or ""
+    if not existing or not existing.strip():
+        return "\n".join(f"{k}={v}" for k, v in updates.items()) + "\n"
+
+    lines = existing.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    in_top = True
+
+    def _flush_missing() -> None:
+        for k, v in updates.items():
+            if k not in seen:
+                out.append(f"{k}={v}")
+                seen.add(k)
+
+    for line in lines:
+        stripped = line.strip()
+        if in_top and stripped.startswith("[") and stripped.endswith("]"):
+            _flush_missing()
+            if out and out[-1].strip():
+                out.append("")
+            in_top = False
+            out.append(line)
+            continue
+        if in_top and stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in updates:
+                if k not in seen:
+                    out.append(f"{k}={updates[k]}")
+                    seen.add(k)
+                continue
+        out.append(line)
+
+    if in_top:
+        _flush_missing()
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def patch_fcitx5_rime_conf(existing: str | None, *, preedit_mode: str) -> str:
+    """Update PreeditMode in ~/.config/fcitx5/conf/rime.conf (verified against fcitx5-rime)."""
+    mode_map = {
+        "none": "Do not show",
+        "composing": "Composing text",
+        "preview": "Commit preview",
+    }
+    if preedit_mode not in mode_map:
+        raise ValueError(f"Unsupported preedit mode '{preedit_mode}'. Choose from: {', '.join(PREEDIT_MODE_CHOICES)}")
+    return _patch_top_level_ini(
+        existing,
+        {
+            "PreeditMode": mode_map[preedit_mode],
+            "PreeditCursorPositionAtBeginning": "True",
+        },
+    )
+
+
+def patch_fcitx5_pinyin_conf(
+    existing: str | None,
+    *,
+    page_size: int | None = None,
+    shuangpin_profile: str | None = None,
+    preedit_mode: str | None = None,
+    cloud_pinyin_enabled: bool | None = None,
+    fuzzy_pairs: list[str] | None = None,
+) -> str:
+    """Update ~/.config/fcitx5/conf/pinyin.conf (verified against fcitx5-chinese-addons pinyin.h)."""
+    top_updates: dict[str, str] = {}
+    if page_size is not None:
+        top_updates["PageSize"] = str(max(3, min(10, int(page_size))))
+    if shuangpin_profile is not None:
+        top_updates["ShuangpinProfile"] = shuangpin_profile
+    if preedit_mode is not None:
+        mode_map = {
+            "none": "Do not show",
+            "composing": "Composing pinyin",
+            "preview": "Commit preview",
+        }
+        if preedit_mode not in mode_map:
+            raise ValueError(f"Unsupported preedit mode '{preedit_mode}'. Choose from: {', '.join(PREEDIT_MODE_CHOICES)}")
+        top_updates["PreeditMode"] = mode_map[preedit_mode]
+        top_updates["PreeditCursorPositionAtBeginning"] = "True"
+    if cloud_pinyin_enabled is not None:
+        top_updates["CloudPinyinEnabled"] = "True" if cloud_pinyin_enabled else "False"
+
+    content = _patch_top_level_ini(existing, top_updates) if top_updates else (existing or "")
+    if fuzzy_pairs is not None:
+        active = set(fuzzy_pairs)
+        fuzzy_updates = {ini_key: ("True" if pair in active else "False") for pair, ini_key in FCITX5_FUZZY_KEY_MAP.items()}
+        content = _patch_ini_section(content, "Fuzzy", fuzzy_updates)
+    return content
+
+
+def patch_fcitx5_punctuation_conf(existing: str | None, *, half_width_after_latin_or_number: bool) -> str:
+    """Update HalfWidthPuncAfterLetterOrNumber in ~/.config/fcitx5/conf/punctuation.conf."""
+    return _patch_top_level_ini(
+        existing,
+        {"HalfWidthPuncAfterLetterOrNumber": "True" if half_width_after_latin_or_number else "False"},
+    )
+
+
+def patch_fcitx5_cloudpinyin_conf(existing: str | None, *, backend: str) -> str:
+    """Update Backend in ~/.config/fcitx5/conf/cloudpinyin.conf (Baidu | Google)."""
+    backend_map = {"baidu": "Baidu", "google": "Google"}
+    if backend not in backend_map:
+        raise ValueError("Unsupported cloud pinyin backend. Choose 'baidu' or 'google'.")
+    return _patch_top_level_ini(existing, {"Backend": backend_map[backend]})
+
+
 def compute_gnome_input_sources(
     current: tuple[tuple[str, str], ...],
     framework: str,
@@ -733,6 +878,9 @@ def plan_tune_actions(
     slim_rime_ice: bool = False,
     fuzzy: str | list[str] | None = None,
     shift_behavior: str | None = None,
+    preedit_mode: str | None = None,
+    smart_punctuation: bool | None = None,
+    cloud_pinyin: str | None = None,
 ) -> list[FileFixAction]:
     """Build reversible FileFixActions for `imedoc tune`."""
     home = snapshot.home_dir
@@ -874,6 +1022,10 @@ def plan_tune_actions(
             family = detect_rime_dict_family(rime_dir)
             base_schema = {"wanxiang": "wanxiang", "rime-frost": "rime_frost"}.get(family, "rime_ice")
             target_schemas = [base_schema]
+            if schema is not None and family != "wanxiang":
+                req_sid = resolve_frost_schema(schema) if family == "rime-frost" else resolve_rime_schema(schema)
+                if req_sid not in target_schemas:
+                    target_schemas.append(req_sid)
             dc_path = rime_dir / "default.custom.yaml"
             if dc_path.is_file():
                 for m in re.finditer(r"schema:\s*([A-Za-z0-9_]+)", dc_path.read_text(encoding="utf-8", errors="replace")):
@@ -896,6 +1048,102 @@ def plan_tune_actions(
                             new_content=desired_sc,
                         )
                     )
+
+    if fw == "fcitx5" and preedit_mode is not None:
+        if preedit_mode not in PREEDIT_MODE_CHOICES:
+            raise ValueError(f"Unsupported preedit mode '{preedit_mode}'. Choose from: {', '.join(PREEDIT_MODE_CHOICES)}")
+        rime_dir_fc = home / ".local/share/fcitx5/rime"
+        has_rime = rime_dir_fc.is_dir() or snapshot.is_installed("fcitx5-rime") or "rime" in snapshot.fcitx5_profile_ims
+        has_pinyin = (
+            snapshot.is_installed("fcitx5-chinese-addons")
+            or any(im in {"pinyin", "shuangpin"} for im in snapshot.fcitx5_profile_ims)
+            or (home / ".config/fcitx5/conf/pinyin.conf").is_file()
+        )
+        if has_rime or not has_pinyin:
+            rime_conf = home / ".config/fcitx5/conf/rime.conf"
+            orig_rc = rime_conf.read_text(encoding="utf-8", errors="replace") if rime_conf.is_file() else None
+            desired_rc = patch_fcitx5_rime_conf(orig_rc, preedit_mode=preedit_mode)
+            if orig_rc != desired_rc:
+                actions.append(
+                    FileFixAction(
+                        action_id="tune:fcitx5-rime-preedit",
+                        category="behavior",
+                        target_path=rime_conf,
+                        description_en=f"Set Fcitx5-Rime PreeditMode to `{preedit_mode}` in rime.conf (fixes Electron/IDE cursor flicker)",
+                        description_zh=f"将 Fcitx5-Rime 内嵌预编辑模式设为 `{preedit_mode}`（缓解 Electron/IDE 光标闪烁）",
+                        original_content=orig_rc,
+                        new_content=desired_rc,
+                    )
+                )
+
+    if fw == "fcitx5" and smart_punctuation is not None:
+        punc_conf = home / ".config/fcitx5/conf/punctuation.conf"
+        orig_pc = punc_conf.read_text(encoding="utf-8", errors="replace") if punc_conf.is_file() else None
+        desired_pc = patch_fcitx5_punctuation_conf(orig_pc, half_width_after_latin_or_number=smart_punctuation)
+        if orig_pc != desired_pc:
+            actions.append(
+                FileFixAction(
+                    action_id="tune:fcitx5-punctuation",
+                    category="behavior",
+                    target_path=punc_conf,
+                    description_en=f"Set HalfWidthPuncAfterLetterOrNumber={smart_punctuation} in punctuation.conf",
+                    description_zh=f"配置数字/英文后自动半角标点（HalfWidthPuncAfterLetterOrNumber={smart_punctuation}，避免 `3.14` 变 `3。14`）",
+                    original_content=orig_pc,
+                    new_content=desired_pc,
+                )
+            )
+
+    if fw == "fcitx5":
+        if cloud_pinyin is not None and cloud_pinyin not in CLOUD_PINYIN_CHOICES:
+            raise ValueError(f"Unsupported cloud pinyin option '{cloud_pinyin}'. Choose from: {', '.join(CLOUD_PINYIN_CHOICES)}")
+        pinyin_conf = home / ".config/fcitx5/conf/pinyin.conf"
+        uses_fcitx5_pinyin = (
+            snapshot.is_installed("fcitx5-chinese-addons")
+            or any(im in {"pinyin", "shuangpin"} for im in snapshot.fcitx5_profile_ims)
+            or pinyin_conf.is_file()
+            or cloud_pinyin is not None
+        )
+        if uses_fcitx5_pinyin and any(v is not None for v in (page_size, schema, preedit_mode, cloud_pinyin, fuzzy)):
+            sp_prof = FCITX5_SHUANGPIN_PROFILE_MAP.get(schema.strip().lower()) if schema is not None else None
+            fp_list = parse_fuzzy_spec(fuzzy) if fuzzy is not None else None
+            cp_enabled = (cloud_pinyin != "off") if cloud_pinyin is not None else None
+            orig_py = pinyin_conf.read_text(encoding="utf-8", errors="replace") if pinyin_conf.is_file() else None
+            desired_py = patch_fcitx5_pinyin_conf(
+                orig_py,
+                page_size=page_size,
+                shuangpin_profile=sp_prof,
+                preedit_mode=preedit_mode,
+                cloud_pinyin_enabled=cp_enabled,
+                fuzzy_pairs=fp_list,
+            )
+            if orig_py != desired_py:
+                actions.append(
+                    FileFixAction(
+                        action_id="tune:fcitx5-pinyin-conf",
+                        category="behavior",
+                        target_path=pinyin_conf,
+                        description_en="Update Fcitx5 built-in Pinyin settings (Shuangpin/Fuzzy/PageSize/Preedit/CloudPinyin)",
+                        description_zh="更新 Fcitx5 内置拼音配置（双拼/模糊音/候选数/预编辑/云拼音）",
+                        original_content=orig_py,
+                        new_content=desired_py,
+                    )
+                )
+        if cloud_pinyin in {"baidu", "google"}:
+            cp_conf = home / ".config/fcitx5/conf/cloudpinyin.conf"
+            orig_cp = cp_conf.read_text(encoding="utf-8", errors="replace") if cp_conf.is_file() else None
+            desired_cp = patch_fcitx5_cloudpinyin_conf(orig_cp, backend=cloud_pinyin)
+            if orig_cp != desired_cp:
+                actions.append(
+                    FileFixAction(
+                        action_id="tune:fcitx5-cloudpinyin-backend",
+                        category="behavior",
+                        target_path=cp_conf,
+                        description_en=f"Set Fcitx5 Cloud Pinyin backend to `{cloud_pinyin}` in cloudpinyin.conf",
+                        description_zh=f"将 Fcitx5 云拼音后端设为 `{cloud_pinyin}`（国内建议 baidu 防 GoogleCN 超时）",
+                        original_content=orig_cp,
+                        new_content=desired_cp,
+                    )
+                )
 
     if slim_rime_ice:
         candidate_dirs = (

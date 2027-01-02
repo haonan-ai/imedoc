@@ -44,7 +44,9 @@ from .status import collect_status, render_status
 from .themes import THEMES, plan_theme_actions
 from .tuner import (
     ALL_SCHEMA_CHOICES,
+    CLOUD_PINYIN_CHOICES,
     HOTKEY_MAP,
+    PREEDIT_MODE_CHOICES,
     SHIFT_BEHAVIOR_CHOICES,
     apply_gnome_input_sources,
     plan_ibus_gsettings_tune,
@@ -213,6 +215,31 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=SHIFT_BEHAVIOR_CHOICES,
         default=None,
         help="Set Rime Left Shift English-switch behavior (commit_code | inline_ascii | clear | noop).",
+    )
+    p_tune.add_argument(
+        "--preedit-mode",
+        choices=PREEDIT_MODE_CHOICES,
+        default=None,
+        help="Set Fcitx5-Rime / Fcitx5-Pinyin embedded preedit mode (none fixes Electron/IDE cursor flicker | composing | preview).",
+    )
+    p_tune.add_argument(
+        "--smart-punctuation",
+        dest="smart_punctuation",
+        action="store_true",
+        default=None,
+        help="Auto-use half-width punctuation after numbers/English letters in Fcitx5 (fixes 3.14 -> 3。14).",
+    )
+    p_tune.add_argument(
+        "--no-smart-punctuation",
+        dest="smart_punctuation",
+        action="store_false",
+        help="Disable HalfWidthPuncAfterLetterOrNumber in Fcitx5.",
+    )
+    p_tune.add_argument(
+        "--cloud-pinyin",
+        choices=CLOUD_PINYIN_CHOICES,
+        default=None,
+        help="Configure Fcitx5 Cloud Pinyin (off for privacy | baidu fast in China | google).",
     )
     p_tune.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files.")
 
@@ -934,6 +961,9 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             args.schema,
             args.fuzzy,
             args.shift_behavior,
+            args.preedit_mode,
+            args.smart_punctuation,
+            args.cloud_pinyin,
         )
     ) and not getattr(args, "slim_rime_ice", False):
         hint = (
@@ -957,6 +987,9 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
             slim_rime_ice=getattr(args, "slim_rime_ice", False),
             fuzzy=args.fuzzy,
             shift_behavior=args.shift_behavior,
+            preedit_mode=args.preedit_mode,
+            smart_punctuation=args.smart_punctuation,
+            cloud_pinyin=args.cloud_pinyin,
         )
         ibus_gs = plan_ibus_gsettings_tune(snap, font=args.font, hotkey=args.hotkey)
     except ValueError as exc:

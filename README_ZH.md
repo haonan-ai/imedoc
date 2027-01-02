@@ -74,8 +74,8 @@ imedoc ui
 # 可选：小鹤/微软/自然码双拼 + 万象开源长句语法模型（CC-BY-4.0）
 imedoc setup --schema flypy --with-grammar
 
-# 可选：调优 HiDPI 字体、横/竖排候选框、南方模糊音、左 Shift 中英切换、每页候选词数与防 IDE 冲突快捷键
-imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code
+# 可选：调优 HiDPI 字体、横/竖排、模糊音、左 Shift、内嵌预编辑防闪烁、数字/英文后自动半角标点、云拼音后端及防 IDE 冲突快捷键
+imedoc tune --layout horizontal --hidpi --font "Noto Sans CJK SC 13" --page-size 7 --hotkey super+space --fuzzy south --shift-behavior commit_code --preedit-mode none --smart-punctuation --cloud-pinyin baidu
 
 # 一键换上 6 款内置极简高颜值 Fcitx5 皮肤（wechat-light/dark、macos-light、nord-dark、catppuccin-mocha、solarized-light）
 imedoc theme wechat-light --layout horizontal
