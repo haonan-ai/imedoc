@@ -37,7 +37,7 @@ from .dict_import import (
     remove_imported_dict,
 )
 from .doctor import render_doctor_html, run_diagnostics
-from .fixer import apply_fixes, format_diff_preview, plan_fixes
+from .fixer import apply_fixes, format_diff_preview, plan_fixes, reload_fcitx5_live
 from .job_runner import SetupJobManager, has_gui_pkexec
 from .live import collect_live_inspection
 from .phrases import add_custom_phrase, list_custom_phrases, remove_custom_phrase
@@ -421,8 +421,6 @@ def create_ui_server(
                     self._send_json(HTTPStatus.OK, {"theme_id": preset.theme_id, "message": f"皮肤「{preset.name_zh}」已处于启用状态。"})
                     return
                 bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="theme")
-                if snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
-                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -608,8 +606,8 @@ def create_ui_server(
                         slug, dest_path, count, bid = import_fcitx5_pinyin_dict(
                             snap, parsed, table_name=name, dry_run=dry_run
                         )
-                        if not dry_run and snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
-                            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
+                        if not dry_run:
+                            reload_fcitx5_live(snap.home_dir, addons={"pinyin"})
                         self._send_json(
                             HTTPStatus.OK,
                             {
@@ -647,7 +645,8 @@ def create_ui_server(
                     return
 
                 bid, _, written = apply_fixes(actions, home_dir=snap.home_dir, tag="import-dict")
-                redeploy_rime_if_available(snap.active_framework, snap.home_dir)
+                if snap.active_framework == "ibus":
+                    redeploy_rime_if_available("ibus", snap.home_dir)
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -831,10 +830,8 @@ def create_ui_server(
                 if ibus_gs and shutil.which("gsettings"):
                     for s, k, v in ibus_gs:
                         subprocess.run(["gsettings", "set", s, k, v], check=False)
-                if any(a.category == "rime" for a in actions):
-                    redeploy_rime_if_available(snap.active_framework, snap.home_dir)
-                if snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
-                    subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
+                if snap.active_framework == "ibus" and any(a.category == "rime" for a in actions):
+                    redeploy_rime_if_available("ibus", snap.home_dir)
                 self._send_json(
                     HTTPStatus.OK,
                     {

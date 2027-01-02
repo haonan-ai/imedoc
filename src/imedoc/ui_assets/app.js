@@ -883,10 +883,10 @@ async function applyTuneInstant(payload, successLabel) {
     } else {
       showToast(LANG === "zh" ? "当前已是该设置，无需修改" : "Already set to this value", "ok");
     }
-    await loadStatus();
+    await Promise.all([loadStatus(), loadDoctor()]);
   } catch (e) {
     showToast((LANG === "zh" ? "保存失败：" : "Save failed: ") + e.message, "err");
-    await loadStatus();
+    await Promise.all([loadStatus(), loadDoctor()]);
   }
 }
 
@@ -1327,13 +1327,14 @@ async function pollSetupJob() {
       return `<div class="row-sub" style="margin-top:4px;">${icon} ${esc(stripBackticks(s.description || s.label))}</div>`;
     }).join("");
 
-    if (job.status === "done" || job.status === "failed" || job.status === "cancelled") {
+    const isSucceeded = job.status === "succeeded" || job.status === "done";
+    if (isSucceeded || job.status === "failed" || job.status === "cancelled") {
       clearInterval(state.jobTimer);
       state.jobTimer = null;
       state.activeJobId = null;
       document.getElementById("btn-run-setup").disabled = false;
       document.getElementById("btn-cancel-setup").classList.add("hidden");
-      if (job.status === "done") {
+      if (isSucceeded) {
         document.getElementById("job-headline").textContent = LANG === "zh" ? "安装完成！注销重登即可直接打字" : "Setup complete! Log out and back in.";
         showToast(LANG === "zh" ? "输入法安装完成" : "Setup completed", "ok");
         await refreshAll();

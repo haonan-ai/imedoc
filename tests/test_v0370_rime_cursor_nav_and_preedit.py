@@ -265,6 +265,53 @@ class TestV0370RimeCursorNavAndPreedit(unittest.TestCase):
         self.assertEqual(addons, {"rime", "classicui", "punctuation"})
         self.assertTrue(deploy)
 
+    def test_v0372_audit_regressions(self) -> None:
+        from imedoc.status import _read_active_fcitx5_theme
+        from imedoc.themes import plan_theme_actions
+        from imedoc.tuner import patch_classicui_conf
+
+        # 1. app.js pollSetupJob handles backend "succeeded" status & applyTuneInstant refreshes doctor
+        js = (Path(__file__).resolve().parents[1] / "src/imedoc/ui_assets/app.js").read_text(encoding="utf-8")
+        self.assertIn('job.status === "succeeded"', js)
+        self.assertIn("Promise.all([loadStatus(), loadDoctor()])", js)
+
+        # 2. Theme apply sets UseAccentColor=False and does NOT clobber PerScreenDPI=False
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            cui = home / ".config/fcitx5/conf/classicui.conf"
+            cui.parent.mkdir(parents=True, exist_ok=True)
+            cui.write_text('PerScreenDPI=False\nTheme="imedoc-wechat-light"\n', encoding="utf-8")
+            self.assertEqual(_read_active_fcitx5_theme(home), "imedoc-wechat-light")
+
+            snap = _make_fcitx5_rime_snapshot(home)
+            _, acts = plan_theme_actions(snap, "macos-light")
+            cui_act = next(a for a in acts if a.target_path == cui)
+            self.assertIn("PerScreenDPI=False", cui_act.new_content)
+            self.assertIn("UseAccentColor=False", cui_act.new_content)
+            self.assertIn("DarkTheme=imedoc-macos-light", cui_act.new_content)
+
+            # 3. patch_classicui_conf sets both Theme & DarkTheme
+            patched = patch_classicui_conf(None, theme="imedoc-nord-dark")
+            self.assertIn("Theme=imedoc-nord-dark", patched)
+            self.assertIn("DarkTheme=imedoc-nord-dark", patched)
+
+            # 4. read_current_settings maps rime_frost_double_pinyin_flypy & PinyinJiajia / GB Standard
+            rdir = home / ".local/share/fcitx5/rime"
+            rdir.mkdir(parents=True, exist_ok=True)
+            (rdir / "rime_frost.schema.yaml").write_text("schema:\n  schema_id: rime_frost\n", encoding="utf-8")
+            (rdir / "default.custom.yaml").write_text(
+                "patch:\n  schema_list:\n    - schema: rime_frost_double_pinyin_flypy\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(read_current_settings(snap)["schema"], "flypy")
+
+            shutil.rmtree(rdir)
+            py_conf = home / ".config/fcitx5/conf/pinyin.conf"
+            py_conf.write_text('ShuangpinProfile="GB Standard"\n', encoding="utf-8")
+            self.assertEqual(read_current_settings(snap)["schema"], "gbpy")
+            py_conf.write_text("ShuangpinProfile=PinyinJiajia\n", encoding="utf-8")
+            self.assertEqual(read_current_settings(snap)["schema"], "jiajia")
+
     def test_cli_tune_cursor_nav_dry_run(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)

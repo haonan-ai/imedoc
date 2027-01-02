@@ -28,7 +28,7 @@ from .doctor import (
     render_doctor_sarif,
     run_diagnostics,
 )
-from .fixer import apply_fixes, format_diff_preview, plan_fixes
+from .fixer import apply_fixes, format_diff_preview, plan_fixes, reload_fcitx5_live
 from .i18n import detect_lang, t
 from .live import collect_live_inspection, render_live_inspection
 from .phrases import add_custom_phrase, list_custom_phrases, remove_custom_phrase
@@ -766,8 +766,7 @@ def cmd_import_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> 
             )
             print(t("dry_run_notice", lang))
             return 0
-        if snap.home_dir.resolve() == Path.home().resolve() and shutil.which("fcitx5-remote"):
-            subprocess.run(["fcitx5-remote", "-r"], capture_output=True, timeout=3.0, check=False)
+        reload_fcitx5_live(snap.home_dir, addons={"pinyin"})
         print(
             f"已编译并导入 {count} 条词库至 Fcitx5 内置拼音：{dest_path}（回滚快照：{bid}）"
             if lang == "zh"
@@ -816,7 +815,8 @@ def cmd_import_dict(args: argparse.Namespace, lang: str, probe: SystemProbe) -> 
     print(t("restore_hint", lang, backup_id=backup_id))
 
     fw = args.framework or (snap.active_framework if snap.active_framework in {"fcitx5", "ibus"} else "fcitx5")
-    redeploy_rime_if_available(fw, snap.home_dir)
+    if fw == "ibus":
+        redeploy_rime_if_available("ibus", snap.home_dir)
     return 0
 
 
@@ -860,8 +860,6 @@ def cmd_theme(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         return 0
 
     backup_id, snap_dir, written = apply_fixes(actions, home_dir=snap.home_dir, tag="theme")
-    if shutil.which("fcitx5-remote"):
-        subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
     print("\n" + t("backup_created", lang, backup_id=backup_id, path=snap_dir))
     print(t("fixes_applied", lang, count=len(written)))
     print(
@@ -1067,8 +1065,8 @@ def cmd_tune(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         print(t("fixes_applied", lang, count=len(written)))
     print(t("restore_hint", lang, backup_id=backup_id))
 
-    if any(a.category == "rime" for a in actions):
-        redeploy_rime_if_available(snap.active_framework, snap.home_dir)
+    if snap.active_framework == "ibus" and any(a.category == "rime" for a in actions):
+        redeploy_rime_if_available("ibus", snap.home_dir)
     return 0
 
 

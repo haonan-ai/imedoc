@@ -59,7 +59,10 @@ def _read_active_fcitx5_theme(home_dir: Path) -> str:
     for line in ui_conf.read_text(encoding="utf-8", errors="replace").splitlines():
         s = line.strip()
         if s.startswith("Theme="):
-            return s.split("=", 1)[1].strip()
+            val = s.split("=", 1)[1].strip()
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            return val
     return ""
 
 
@@ -192,6 +195,14 @@ def read_current_settings(snapshot: SystemSnapshot) -> dict[str, Any]:
         "double_pinyin_abc": "abc",
         "double_pinyin_jiajia": "jiajia",
         "double_pinyin_ziguang": "ziguang",
+        "rime_frost_double_pinyin_flypy": "flypy",
+        "rime_frost_double_pinyin": "zrm",
+        "rime_frost_double_pinyin_mspy": "mspy",
+        "rime_frost_double_pinyin_sogou": "sogou",
+        "rime_frost_double_pinyin_abc": "abc",
+        "rime_frost_double_pinyin_ziguang": "ziguang",
+        "rime_frost_wubi86": "wubi86",
+        "rime_frost_moqi_single_xh": "moqi",
     }
     wx_algebra_rev = {
         "全拼": "full",
@@ -258,7 +269,9 @@ def read_current_settings(snapshot: SystemSnapshot) -> dict[str, Any]:
             "sogou": "sogou",
             "abc": "abc",
             "jiajia": "jiajia",
+            "pinyinjiajia": "jiajia",
             "ziguang": "ziguang",
+            "gb standard": "gbpy",
         }
         schema = sp_rev.get(pinyin_conf["ShuangpinProfile"].strip().lower(), "")
 

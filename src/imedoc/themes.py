@@ -276,7 +276,7 @@ def plan_theme_actions(
     *,
     font: str | None = None,
     layout: str | None = None,
-    per_screen_dpi: bool = True,
+    per_screen_dpi: bool | None = None,
 ) -> tuple[ThemePreset, list[FileFixAction]]:
     """Plan installing a built-in imedoc theme and activating it in Fcitx5 classicui.conf."""
     key = theme_id.strip().lower().removeprefix("imedoc-")
@@ -308,8 +308,10 @@ def plan_theme_actions(
     updates: dict[str, str] = {
         "Theme": preset.fcitx5_theme_name,
         "DarkTheme": preset.fcitx5_theme_name,
-        "PerScreenDPI": "True" if per_screen_dpi else "False",
+        "UseAccentColor": "False",
     }
+    if per_screen_dpi is not None:
+        updates["PerScreenDPI"] = "True" if per_screen_dpi else "False"
     if font:
         updates["Font"] = font.strip()
     if layout == "horizontal":

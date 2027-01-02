@@ -1,6 +1,6 @@
 # Maintainer: haonan-ai <100451453+haonan-ai@users.noreply.github.com>
 pkgname=imedoc
-pkgver=0.37.1
+pkgver=0.37.2
 pkgrel=1
 pkgdesc="Zero-dependency Linux CJK IME doctor, setup wizard, theme & Sogou .scel dict importer, and local Web UI"
 arch=('any')

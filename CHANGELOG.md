@@ -2,6 +2,18 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.37.2] - 2027-01-02
+
+### Fixed
+- **Graphical Setup Completion Polling (`ui_assets/app.js`)**: Fixed `pollSetupJob()` checking `job.status === "done"` instead of `"succeeded"` (emitted by `job_runner.py`), which caused the Web UI setup button to stay disabled and keep polling after a successful graphical install.
+- **Live Overview Sync After Tuning (`ui_assets/app.js`)**: `applyTuneInstant()` now refreshes both `/api/status` and `/api/doctor` so fixing `IME032`/`IME034`/`IME036`/`IME037` from Appearance & Habits updates the Overview findings and sidebar badge immediately.
+- **Theme Fidelity & Non-Destructive `PerScreenDPI` (`themes.py`, `tuner.py`)**:
+  - `plan_theme_actions()` now defaults to `per_screen_dpi=None` (preventing Web UI theme clicks from overwriting a user's `PerScreenDPI=False`) and sets `UseAccentColor=False` so GNOME/KDE accent colors (e.g. Ubuntu Orange) don't override WeChat Green / macOS Blue / Nord / Catppuccin highlight colors.
+  - `patch_classicui_conf(theme=...)` now updates both `Theme` and `DarkTheme` so `imedoc tune --theme` works in Dark Mode too.
+- **Complete Settings Readback & Zero Redundant Reloads (`status.py`, `webui.py`, `cli.py`, `tuner.py`)**:
+  - `_read_active_fcitx5_theme()` now unquotes `Theme="..."`; `read_current_settings()` now maps all `rime_frost_*` schemas plus Fcitx5 Pinyin `PinyinJiajia` & `GB Standard`.
+  - Removed duplicate `rime_deployer` / `fcitx5-remote -r` invocations after `apply_fixes()` and switched `fcitx5-pinyin` dict imports and `update_rime_dictionary()` to D-Bus `reload_fcitx5_live()`.
+
 ## [0.37.1] - 2027-01-02
 
 ### Fixed

@@ -646,6 +646,7 @@ def patch_classicui_conf(
         updates["Font"] = f'"{font}"'
     if theme:
         updates["Theme"] = theme
+        updates["DarkTheme"] = theme
 
     if not updates:
         return existing or ""
@@ -1468,8 +1469,9 @@ def update_rime_dictionary(
             raise RuntimeError(f"rime_deployer failed: {dep.stderr.strip()}")
         log.append("Re-compiled Rime schemas and dictionary.")
 
-    if shutil.which("fcitx5-remote"):
-        subprocess.run(["fcitx5-remote", "-r"], capture_output=True, check=False)
-        log.append("Reloaded Fcitx5.")
+    from .fixer import reload_fcitx5_live
+
+    reload_fcitx5_live(home_dir or Path.home(), deploy_rime=True)
+    log.append("Reloaded Fcitx5 & Rime engine.")
 
     return log
