@@ -233,8 +233,16 @@ function renderOverview() {
 
   const snap = doc.snapshot || {};
   const findings = doc.findings || [];
-  const autoItems = findings.filter((f) => f.auto_fixable);
-  const manualItems = findings.filter((f) => !f.auto_fixable);
+  const fixActionCount = Number(doc.fix_action_count || 0);
+  const TUNE_FINDING_CODES = new Set(["IME032", "IME034"]);
+  const coreFixItems = findings.filter((f) => f.auto_fixable && !TUNE_FINDING_CODES.has(f.code));
+  const tuneOptItems = findings.filter((f) => f.auto_fixable && TUNE_FINDING_CODES.has(f.code));
+  const autoItems = (fixActionCount > 0 ? coreFixItems : []).concat(tuneOptItems);
+  const manualItems = findings.filter((f) => !autoItems.includes(f));
+  const manualAlerts = manualItems.filter((f) => {
+    const s = String(f.severity || "").toLowerCase();
+    return s === "error" || s === "err" || s === "warn" || s === "warning";
+  });
 
   // Sidebar live status pill
   const sbDot = document.getElementById("sb-dot");
@@ -245,14 +253,15 @@ function renderOverview() {
     sbDot.className = "status-dot warn";
     sbStack.textContent = LANG === "zh" ? "尚未安装输入法" : "No IME detected";
   } else {
-    sbDot.className = autoItems.length > 0 ? "status-dot warn" : "status-dot ok";
+    sbDot.className = (fixActionCount > 0 || manualAlerts.length > 0) ? "status-dot warn" : "status-dot ok";
     sbStack.textContent = fw.toUpperCase() + (engine ? " · " + engine : "");
   }
 
-  // Overview sidebar badge
+  // Overview sidebar badge (only real pending core fixes + manual warnings/errors)
+  const badgeCount = (fixActionCount > 0 ? coreFixItems.length : 0) + manualAlerts.length;
   const ovBadge = document.getElementById("badge-overview");
-  ovBadge.textContent = String(autoItems.length);
-  ovBadge.classList.toggle("hidden", autoItems.length === 0);
+  ovBadge.textContent = String(badgeCount);
+  ovBadge.classList.toggle("hidden", badgeCount === 0);
 
   // Hero banner
   const hero = document.getElementById("hero-banner");
@@ -269,23 +278,35 @@ function renderOverview() {
     hBtn.textContent = LANG === "zh" ? "一键安装输入法" : "One-Click Setup";
     hBtn.className = "btn btn-success";
     hBtn.onclick = () => setView("setup");
-  } else if (autoItems.length > 0) {
+  } else if (fixActionCount > 0) {
     hero.className = "hero-banner state-warn";
+    const n = coreFixItems.length || fixActionCount;
     hTitle.textContent = LANG === "zh"
-      ? `发现 ${autoItems.length} 项可一键自动修复的问题`
-      : `${autoItems.length} auto-fixable issue(s) found`;
+      ? `发现 ${n} 项可一键自动修复的问题`
+      : `${n} auto-fixable issue(s) found`;
     hSub.textContent = LANG === "zh"
       ? "修复前会自动创建逐字节快照，改完不满意随时一键撤销。"
       : "An automatic SHA-256 backup is created before any change, with instant Undo.";
-    hBtn.textContent = LANG === "zh" ? `一键修复全部 (${autoItems.length})` : `Fix All (${autoItems.length})`;
+    hBtn.textContent = LANG === "zh" ? `一键修复全部 (${n})` : `Fix All (${n})`;
     hBtn.className = "btn btn-primary";
     hBtn.onclick = runFixAll;
+  } else if (manualAlerts.length > 0) {
+    hero.className = "hero-banner state-warn";
+    hTitle.textContent = LANG === "zh"
+      ? `发现 ${manualAlerts.length} 项需手动留意的兼容提醒`
+      : `${manualAlerts.length} manual compatibility alert(s) found`;
+    hSub.textContent = LANG === "zh"
+      ? "自动修复项均已就绪；下方可查看具体原因，或直接进入进阶排障实时核验。"
+      : "All auto-fixes are applied. Review the manual items below or inspect live processes.";
+    hBtn.textContent = LANG === "zh" ? "查看实时进程取证" : "Inspect Live Processes";
+    hBtn.className = "btn btn-primary";
+    hBtn.onclick = () => setView("advanced");
   } else {
     hero.className = "hero-banner state-ok";
     hTitle.textContent = LANG === "zh" ? "输入法运行正常，无需修复" : "Your IME setup looks healthy";
     hSub.textContent = LANG === "zh"
-      ? (manualItems.length > 0
-          ? `核心配置均已就绪，下方还有 ${manualItems.length} 条可选参考建议。`
+      ? (tuneOptItems.length > 0
+          ? `核心配置均已就绪，下方还有 ${tuneOptItems.length} 项可选一键优化。`
           : "框架、词库与桌面应用兼容均已就绪，可以直接试打字或换一套皮肤。")
       : "Core configuration looks clean. Try typing in the sandbox or pick a theme.";
     hBtn.textContent = LANG === "zh" ? "去试打字" : "Test Typing";
@@ -307,19 +328,37 @@ function renderOverview() {
     ? `${appsInfo.user_overridden} / ${appsInfo.detected} 款已优化`
     : `${appsInfo.user_overridden} / ${appsInfo.detected} patched`;
 
-  // Render auto-fixable group
+  // Render auto-fixable / one-click optimization group
   const secAuto = document.getElementById("sec-autofix");
   const listAuto = document.getElementById("list-autofix");
   if (autoItems.length === 0) {
     secAuto.classList.add("hidden");
   } else {
     secAuto.classList.remove("hidden");
-    document.getElementById("lbl-autofix").textContent = LANG === "zh"
-      ? `可一键自动修复 (${autoItems.length})`
-      : `Auto-Fixable (${autoItems.length})`;
+    const onlyTune = fixActionCount === 0 && tuneOptItems.length > 0;
+    document.getElementById("lbl-autofix").textContent = onlyTune
+      ? (LANG === "zh" ? `可选一键优化 (${autoItems.length})` : `Optional One-Click Optimizations (${autoItems.length})`)
+      : (LANG === "zh" ? `可一键自动修复 (${autoItems.length})` : `Auto-Fixable (${autoItems.length})`);
     listAuto.innerHTML = autoItems.map((f) => renderFindingRow(f, true)).join("");
-    listAuto.querySelectorAll("[data-quick-fix]").forEach((btn) => {
-      btn.addEventListener("click", runFixAll);
+    listAuto.querySelectorAll("[data-quick-action]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const act = btn.dataset.quickAction;
+        if (act === "slim_rime_ice") {
+          await applyTuneInstant(
+            { slim_rime_ice: true },
+            LANG === "zh" ? "已无损精简雾凇长尾词库并重部署" : "Slimmed Rime-Ice long-tail dicts"
+          );
+          await refreshAll();
+        } else if (act === "hotkey_super") {
+          await applyTuneInstant(
+            { hotkey: "super+space" },
+            LANG === "zh" ? "已改绑切换快捷键为 Super+Space" : "Rebound switch hotkey to Super+Space"
+          );
+          await refreshAll();
+        } else {
+          await runFixAll();
+        }
+      });
     });
   }
 
@@ -355,6 +394,17 @@ function renderFindingRow(f, autoFixable) {
   const cleanHint = stripBackticks(f.fix_hint);
   const shortDetail = cleanDetail.length > 110 ? cleanDetail.slice(0, 108) + "…" : cleanDetail;
 
+  let actionBtn = "";
+  if (autoFixable) {
+    if (f.code === "IME032") {
+      actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="slim_rime_ice">${LANG === "zh" ? "一键精简词库" : "Slim Dict"}</button>`;
+    } else if (f.code === "IME034") {
+      actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="hotkey_super">${LANG === "zh" ? "改为 Super+Space" : "Use Super+Space"}</button>`;
+    } else {
+      actionBtn = `<button class="btn btn-secondary btn-sm" type="button" data-quick-action="fix_all">${LANG === "zh" ? "立即修复" : "Fix"}</button>`;
+    }
+  }
+
   return `
     <div class="finding-item">
       <div class="finding-top">
@@ -365,9 +415,7 @@ function renderFindingRow(f, autoFixable) {
           </div>
           <div class="finding-desc">${esc(shortDetail)}</div>
         </div>
-        ${autoFixable
-          ? `<button class="btn btn-secondary btn-sm" type="button" data-quick-fix="1">${LANG === "zh" ? "立即修复" : "Fix"}</button>`
-          : ""}
+        ${actionBtn}
       </div>
       <details class="disclosure">
         <summary>${LANG === "zh" ? "查看技术详情" : "Technical details"}</summary>

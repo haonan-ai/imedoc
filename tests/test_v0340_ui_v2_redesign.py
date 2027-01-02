@@ -66,6 +66,26 @@ class UIv2RedesignTests(unittest.TestCase):
                     edata = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(edata["entry_count"], 1)
                 self.assertIn("测试短语", edata["content"])
+
+                # /api/doctor exposes exact fix_action_count, and /api/tune/apply supports slim_rime_ice
+                (rdir / "rime_ice.dict.yaml").write_text(
+                    "import_tables:\n  - cn_dicts/8105\n  - cn_dicts/tencent\n  - cn_dicts/others\n",
+                    encoding="utf-8",
+                )
+                with urllib.request.urlopen(f"{base}/api/doctor?lang=zh", timeout=5) as resp:
+                    ddata = json.loads(resp.read().decode("utf-8"))
+                self.assertIn("fix_action_count", ddata)
+
+                req_slim = urllib.request.Request(
+                    f"{base}/api/tune/apply",
+                    data=json.dumps({"slim_rime_ice": True}).encode("utf-8"),
+                    headers=hdrs,
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_slim, timeout=5) as resp:
+                    slim_res = json.loads(resp.read().decode("utf-8"))
+                self.assertGreaterEqual(slim_res["written_count"], 1)
+                self.assertIn("# [imedoc slim] - cn_dicts/tencent", (rdir / "rime_ice.dict.yaml").read_text(encoding="utf-8"))
             finally:
                 srv.shutdown()
                 srv.server_close()

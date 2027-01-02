@@ -219,11 +219,14 @@ def create_ui_server(
                 snap = probe.collect()
                 findings = run_diagnostics(snap)
                 rec_id, _, _ = recommend_preset(snap)
+                fix_actions = plan_fixes(snap)
+                gnome_changed, _ = apply_gnome_input_sources(snap, snap.active_framework, dry_run=True)
                 self._send_json(
                     HTTPStatus.OK,
                     {
                         "version": __version__,
                         "recommended": rec_id,
+                        "fix_action_count": len(fix_actions) + (1 if gnome_changed else 0),
                         "desktop_entry_installed": is_desktop_entry_installed(home_dir=probe.home_dir),
                         "gui_pkexec_available": has_gui_pkexec(),
                         "snapshot": snap.to_dict(),
@@ -758,6 +761,7 @@ def create_ui_server(
                         per_screen_dpi=body.get("hidpi"),
                         page_size=page_size,
                         schema=body.get("schema") or None,
+                        slim_rime_ice=bool(body.get("slim_rime_ice")),
                         fuzzy=body.get("fuzzy"),
                         shift_behavior=body.get("shift_behavior") or None,
                         preedit_mode=body.get("preedit_mode") or None,

@@ -2,6 +2,13 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.34.1] - 2027-01-02
+
+### Fixed
+- **Fix Web UI One-Click Action Mismatch for `IME032` & `IME034` (`src/imedoc/webui.py`, `src/imedoc/ui_assets/app.js`)**:
+  - Previously, optional tune findings (`IME032` Rime-Ice long-tail dict slimming and `IME034` `Ctrl+Space` IDE conflict) were marked `auto_fixable=True` and wired to `/api/fix/apply` (`plan_fixes`), causing clicking "Fix" to report "no fixes needed".
+  - Wired `slim_rime_ice` into `/api/tune/apply` & `/api/tune/preview`, exposed accurate `fix_action_count` from `/api/doctor`, gave `IME032` a real working **「一键精简词库」** button and `IME034` a real working **「改为 Super+Space」** button (both with SHA-256 backup + Toast Undo), and fixed the Overview Hero Banner to accurately reflect manual warnings/errors when `fix_action_count == 0`.
+
 ## [0.34.0] - 2027-01-02
 
 ### Changed
