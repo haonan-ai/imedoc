@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from .apps import match_app_rule
 from .desktop import extract_exec_lines
@@ -176,6 +178,83 @@ def parse_bottle_yml_env(path: Path) -> tuple[str, dict[str, str]]:
                 if k:
                     env_vars[k] = v
     return bottle_name, env_vars
+
+
+def _parse_jsonc(text: str) -> Any:
+    """Parse JSONC (// line comments, /* */ block comments, trailing commas) without external deps."""
+    buf: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            buf.append(ch)
+            if ch == "\\" and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "/":
+                i += 2
+                while i < n and text[i] != "\n":
+                    i += 1
+                continue
+            if nxt == "*":
+                end = text.find("*/", i + 2)
+                if end == -1:
+                    return None
+                i = end + 2
+                continue
+        buf.append(ch)
+        i += 1
+
+    stripped = "".join(buf)
+    cleaned: list[str] = []
+    i = 0
+    m = len(stripped)
+    in_str = False
+    while i < m:
+        ch = stripped[i]
+        if in_str:
+            cleaned.append(ch)
+            if ch == "\\" and i + 1 < m:
+                cleaned.append(stripped[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            cleaned.append(ch)
+            i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < m and stripped[j] in " \t\r\n":
+                j += 1
+            if j < m and stripped[j] in "}]":
+                i += 1
+                continue
+        cleaned.append(ch)
+        i += 1
+
+    try:
+        return json.loads("".join(cleaned))
+    except (ValueError, TypeError):
+        return None
 
 
 def _is_hidden_desktop_entry(content: str) -> bool:
@@ -849,6 +928,9 @@ class SystemProbe:
         xinputrc_im = self._detect_xinputrc_im()
         wezterm_ime_disabled = self._detect_wezterm_ime_disabled()
         kitty_installed = self._detect_kitty_installed()
+        ghostty_config_exists, ghostty_gtk_im_module, ghostty_env_vars = self._detect_ghostty_config()
+        gtk4_im_module = self._detect_gtk4_im_module()
+        zed_terminal_env = self._detect_zed_terminal_env()
 
         return SystemSnapshot(
             os_id=os_id,
@@ -893,6 +975,11 @@ class SystemProbe:
             xinputrc_im=xinputrc_im,
             wezterm_ime_disabled=wezterm_ime_disabled,
             kitty_installed=kitty_installed,
+            ghostty_config_exists=ghostty_config_exists,
+            ghostty_gtk_im_module=ghostty_gtk_im_module,
+            ghostty_env_vars=ghostty_env_vars,
+            gtk4_im_module=gtk4_im_module,
+            zed_terminal_env=zed_terminal_env,
             home_dir=self.home_dir,
         )
 
@@ -938,3 +1025,76 @@ class SystemProbe:
             if p.is_file():
                 return True
         return False
+
+    def _detect_ghostty_config(self) -> tuple[bool, str, dict[str, str]]:
+        cfg = self.home_dir / ".config/ghostty/config"
+        if not cfg.is_file():
+            return False, "", {}
+        try:
+            text = cfg.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return True, "", {}
+        gtk_im_module = ""
+        env_vars: dict[str, str] = {}
+        for raw in text.splitlines():
+            # Ghostty only treats '#' at line start as a comment (inline '#' is part of the value).
+            stripped = raw.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            k, v = stripped.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k == "gtk-im-module":
+                gtk_im_module = v or "(empty)"
+            elif k == "env":
+                if not v:
+                    env_vars.clear()
+                elif "=" in v:
+                    ek, ev = v.split("=", 1)
+                    ek, ev = ek.strip(), ev.strip()
+                    if not ev:
+                        env_vars.pop(ek, None)
+                    elif ek in IME_ENV_KEYS:
+                        env_vars[ek] = ev
+        return True, gtk_im_module, env_vars
+
+    def _detect_gtk4_im_module(self) -> str:
+        ini = self.home_dir / ".config/gtk-4.0/settings.ini"
+        if not ini.is_file():
+            return ""
+        try:
+            text = ini.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        in_settings = False
+        im_module = ""
+        for raw in text.splitlines():
+            stripped = raw.strip()
+            if not stripped or stripped.startswith(("#", ";")):
+                continue
+            if stripped.startswith("[") and stripped.endswith("]"):
+                in_settings = stripped == "[Settings]"
+                continue
+            if in_settings and "=" in stripped:
+                k, v = stripped.split("=", 1)
+                if k.strip() == "gtk-im-module":
+                    im_module = _strip_quotes(v)
+        return im_module
+
+    def _detect_zed_terminal_env(self) -> dict[str, str]:
+        cfg = self.home_dir / ".config/zed/settings.json"
+        if not cfg.is_file():
+            return {}
+        try:
+            text = cfg.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return {}
+        data = _parse_jsonc(text)
+        if not isinstance(data, dict):
+            return {}
+        terminal = data.get("terminal")
+        if not isinstance(terminal, dict):
+            return {}
+        env_cfg = terminal.get("env")
+        if not isinstance(env_cfg, dict):
+            return {}
+        return {k: v.strip() for k, v in env_cfg.items() if k in IME_ENV_KEYS and isinstance(v, str) and v.strip()}

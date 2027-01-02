@@ -92,6 +92,11 @@ class SystemSnapshot:
     xinputrc_im: str = ""
     wezterm_ime_disabled: bool = False
     kitty_installed: bool = False
+    ghostty_config_exists: bool = False
+    ghostty_gtk_im_module: str = ""
+    ghostty_env_vars: dict[str, str] = field(default_factory=dict)
+    gtk4_im_module: str = ""
+    zed_terminal_env: dict[str, str] = field(default_factory=dict)
     home_dir: Path = field(default_factory=Path.home)
 
     @property
@@ -167,6 +172,11 @@ class SystemSnapshot:
             "xinputrc_im": self.xinputrc_im,
             "wezterm_ime_disabled": self.wezterm_ime_disabled,
             "kitty_installed": self.kitty_installed,
+            "ghostty_config_exists": self.ghostty_config_exists,
+            "ghostty_gtk_im_module": self.ghostty_gtk_im_module,
+            "ghostty_env_vars": dict(self.ghostty_env_vars),
+            "gtk4_im_module": self.gtk4_im_module,
+            "zed_terminal_env": dict(self.zed_terminal_env),
             "gnome_input_sources": [list(pair) for pair in self.gnome_input_sources],
             "installed_apps": [
                 {
