@@ -1181,9 +1181,19 @@ def run_diagnostics(snapshot: SystemSnapshot) -> list[Finding]:
         )
 
     return findings
-def render_doctor_sarif(findings: list[Finding], lang: str = "en") -> str:
+def render_doctor_sarif(
+    findings: list[Finding],
+    lang: str = "en",
+    *,
+    home_dir: Path | None = None,
+) -> str:
     """Render diagnostic findings as SARIF 2.1.0 JSON."""
-    home = str(Path.home())
+    homes: list[str] = []
+    for candidate in (home_dir, Path.home()):
+        if candidate is not None:
+            s = str(candidate)
+            if s and s not in homes:
+                homes.append(s)
 
     severity_levels = {
         "ERROR": "error",
@@ -1193,7 +1203,10 @@ def render_doctor_sarif(findings: list[Finding], lang: str = "en") -> str:
     }
 
     def redact(value: str) -> str:
-        return value.replace(home, "~") if home else value
+        out = value
+        for h in homes:
+            out = out.replace(h, "~")
+        return out
 
     rules = []
     results = []
@@ -1233,6 +1246,8 @@ def render_doctor_sarif(findings: list[Finding], lang: str = "en") -> str:
                 "tool": {
                     "driver": {
                         "name": "imedoc",
+                        "version": __version__,
+                        "informationUri": "https://github.com/haonan-ai/imedoc",
                         "rules": unique_rules,
                     }
                 },

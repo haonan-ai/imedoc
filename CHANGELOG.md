@@ -2,6 +2,11 @@
 
 All notable changes to `imedoc` will be documented in this file.
 
+## [0.20.0] - 2027-01-02
+
+### Added
+- **SARIF 2.1.0 output (`imedoc doctor --format sarif`)** (contributed by `@RITWIKGUPTA-AI` in PR #4, closes #3): Emits SARIF 2.1.0 JSON with deduplicated rule definitions, severity mapping, fix hints, and `$HOME` / `--home` path redaction for CI and editor integrations.
+
 ## [0.19.0] - 2027-01-02
 
 ### Added

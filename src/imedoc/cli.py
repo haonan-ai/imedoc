@@ -316,7 +316,7 @@ def cmd_doctor(args: argparse.Namespace, lang: str, probe: SystemProbe) -> int:
         return 0
 
     if getattr(args, "format", "") == "sarif":
-        print(render_doctor_sarif(findings, lang=lang))
+        print(render_doctor_sarif(findings, lang=lang, home_dir=snap.home_dir))
         return 0
 
     if args.markdown:
